@@ -50,6 +50,7 @@ var invulnerable := 0.0
 var last_hud := ""
 var last_safe_lane := 1
 var queued_rows: Array[String] = []
+var queued_safe_lanes: Array[int] = []
 var sparks: Array[Dictionary] = []
 var trails: Array[Dictionary] = []
 var pulse := 0.0
@@ -206,6 +207,7 @@ func start_game() -> void:
 	last_safe_lane = 1
 	objects.clear()
 	queued_rows.clear()
+	queued_safe_lanes.clear()
 	sparks.clear()
 	trails.clear()
 	feedback = ""
@@ -344,51 +346,63 @@ func _spawn_row() -> void:
 		elif elapsed >= 25.0:
 			tier = 1
 		var patterns: Array = EASY if tier == 0 else (MEDIUM if tier == 1 else HARD)
-		var candidates: Array = []
+		var candidates: Array[Dictionary] = []
 		for pattern in patterns:
-			if _pattern_reachable(pattern, last_safe_lane):
-				candidates.append(pattern)
+			var path: Array[int] = _plan_safe_lanes(pattern, last_safe_lane)
+			if not path.is_empty():
+				candidates.append({"rows": pattern, "path": path})
 		if candidates.is_empty():
+			# Prefer an empty row over generating an impossible route.
 			queued_rows.append("...")
+			queued_safe_lanes.append(last_safe_lane)
 		else:
-			var selected: Array = candidates[rng.randi_range(0, candidates.size() - 1)]
-			for row in selected:
-				queued_rows.append(row)
+			var selected: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)]
+			var selected_rows: Array = selected["rows"]
+			var selected_path: Array = selected["path"]
+			for i in range(selected_rows.size()):
+				queued_rows.append(str(selected_rows[i]))
+				queued_safe_lanes.append(int(selected_path[i]))
 	var row: String = queued_rows.pop_front()
+	# Consume the same planned route that made the complete pattern reachable.
+	# Picking a random open lane here can strand the next row on a dead-end.
+	last_safe_lane = queued_safe_lanes.pop_front()
 	var safe: Array[int] = []
 	for n in range(3):
 		if row.substr(n, 1) != "X":
 			safe.append(n)
 		else:
 			objects.append({"lane": n, "y": -55.0, "kind": "block", "near": false})
-	# Prefer reachable safe lane closest to previous planned path.
-	var reachable: Array[int] = []
-	for n in safe:
-		if absi(n - last_safe_lane) <= 1:
-			reachable.append(n)
-	if not reachable.is_empty():
-		last_safe_lane = reachable[rng.randi_range(0, reachable.size() - 1)]
-	if safe.size() > 0:
+	if not safe.is_empty():
 		var crystal_lane: int = safe[rng.randi_range(0, safe.size() - 1)]
 		if row.contains("C"):
 			crystal_lane = row.find("C")
 		if rng.randf() < 0.75:
 			objects.append({"lane": crystal_lane, "y": -55.0, "kind": "crystal"})
 
-func _pattern_reachable(pattern: Array, initial_lane: int) -> bool:
-	var reachable: Array[int] = [initial_lane]
-	for row in pattern:
-		var next_lanes: Array[int] = []
+func _plan_safe_lanes(pattern: Array, initial_lane: int) -> Array[int]:
+	# Keep one complete route for each reachable lane at the current row.
+	# A route is returned only if every row can be crossed by <= one lane step.
+	var paths: Dictionary = {initial_lane: []}
+	for row_value in pattern:
+		var row: String = str(row_value)
+		var next_paths: Dictionary = {}
 		for n in range(3):
 			if row.substr(n, 1) == "X":
 				continue
-			for previous in reachable:
-				if absi(n - previous) <= 1 and not next_lanes.has(n):
-					next_lanes.append(n)
-		if next_lanes.is_empty():
-			return false
-		reachable = next_lanes
-	return true
+			for previous_lane in paths.keys():
+				if absi(n - int(previous_lane)) <= 1:
+					var candidate: Array = (paths[previous_lane] as Array).duplicate()
+					candidate.append(n)
+					next_paths[n] = candidate
+					break
+		if next_paths.is_empty():
+			return []
+		paths = next_paths
+	var chosen_path: Array = paths[paths.keys()[0]]
+	var result: Array[int] = []
+	for step in chosen_path:
+		result.append(int(step))
+	return result
 
 func _end_game() -> void:
 	running = false
@@ -685,6 +699,7 @@ func grant_rewarded_continue() -> void:
 	last_safe_lane = lane
 	objects.clear()
 	queued_rows.clear()
+	queued_safe_lanes.clear()
 	spawn_clock = 1.2
 	invulnerable = 2.0
 	hint.text = "SECOND CHANCE!"
