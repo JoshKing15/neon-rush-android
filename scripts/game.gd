@@ -8,9 +8,9 @@ const PLAYER_Y := 700.0
 const LANES := [110.0, 240.0, 370.0]
 const SAVE_PATH := "user://neon_rush.save"
 const PROFILE_PATH := "user://neon_rush_profile_v1.json"
-const SKIN_NAMES := ["CYAN", "VIOLET", "LIME", "SUNSET"]
-const SKIN_COLORS := [Color("38eaff"), Color("ba7aff"), Color("78ff8c"), Color("ff9959")]
-const SKIN_COSTS := [0, 25, 50, 75]
+const SKIN_NAMES := ["CYAN", "VIOLET", "LIME", "SUNSET", "FROST", "EMBER"]
+const SKIN_COLORS := [Color("38eaff"), Color("ba7aff"), Color("78ff8c"), Color("ff9959"), Color("b9f5ff"), Color("ff5275")]
+const SKIN_COSTS := [0, 25, 50, 75, 100, 125]
 const MISSION_TARGETS := [12, 120, 20]
 const MISSION_REWARDS := [15, 20, 25]
 const BG := Color("080d22")
@@ -22,8 +22,15 @@ const HIT_X := 44.0
 const NEAR_X := 145.0
 const MOVE_SPEED := 1800.0
 const ROW_GAP := 190.0
+const OVERDRIVE_DURATION := 6.0
+const PHASE_DURATION := 4.0
+const GEM_RUSH_DURATION := 8.0
+const POWERUPS := ["shield", "magnet", "overdrive", "phase", "gem_rush"]
+const PHASE_COLOR := Color("b391ff")
+const GEM_RUSH_COLOR := Color("6effab")
+const CRYSTAL_ROUTES := [[".RX", "R.X", ".RX"], ["XR.", "X.R", "XR."]]
 
-# Every row uses X=block, .=open; C marks a collectible in an open lane.
+# X blocks a lane, . leaves it open, C favors a crystal, and R marks a guaranteed route crystal.
 # Rows are scheduled sequentially; a path must exist for one-step movement.
 const EASY := [["X.."], [".X."], ["..X"], ["X.C"], ["C.X"]]
 const MEDIUM := [["XX."], ["X.X"], [".XX"], ["X..", ".X."], ["..X", ".X."], [".X.", "X.."]]
@@ -47,7 +54,6 @@ var running := false
 var paused := false
 var game_over := false
 var continued := false
-var retry_lock := 0.0
 var invulnerable := 0.0
 var last_hud := ""
 var last_safe_lane := 1
@@ -57,6 +63,8 @@ var trails: Array[Dictionary] = []
 var pulse := 0.0
 var feedback := ""
 var feedback_timer := 0.0
+var combo_banner := ""
+var combo_banner_time := 0.0
 var sound_player: AudioStreamPlayer
 var sound_stream: AudioStreamGeneratorPlayback
 var wallet := 0
@@ -65,6 +73,10 @@ var selected_skin := 0
 var shield_charges := 0
 var magnet_time := 0.0
 var powerup_clock := 11.0
+var overdrive_time := 0.0
+var phase_time := 0.0
+var gem_rush_time := 0.0
+var next_crystal_route := 9.0
 var mission_day := ""
 var mission_progress: Array[int] = [0, 0, 0]
 var mission_claimed: Array[bool] = [false, false, false]
@@ -99,7 +111,19 @@ func _build_ui() -> void:
 	hud = Label.new()
 	hud.position = Vector2(20, 18)
 	hud.add_theme_font_size_override("font_size", 20)
-	hud.add_theme_color_override("font_color", CYAN)
+	hud.add_theme_color_override("font_color", Color("c9faff"))
+	var hud_font := SystemFont.new()
+	hud_font.font_names = PackedStringArray(["Bahnschrift", "Roboto", "Noto Sans"])
+	hud_font.font_weight = 700
+	hud.add_theme_font_override("font", hud_font)
+	var hud_card := StyleBoxFlat.new()
+	hud_card.bg_color = Color("10152d")
+	hud_card.border_color = Color("6661a4")
+	hud_card.set_border_width_all(1)
+	hud_card.border_width_left = 4
+	hud_card.set_corner_radius_all(12)
+	hud_card.set_content_margin_all(10)
+	hud.add_theme_stylebox_override("normal", hud_card)
 	layer.add_child(hud)
 
 	hint = Label.new()
@@ -178,6 +202,11 @@ func _build_ui() -> void:
 	next_skin_button.pressed.connect(_next_skin)
 	next_skin_button.visible = false
 	stack.add_child(next_skin_button)
+	var menu_visuals := preload("res://scripts/menu_visuals.gd").new()
+	layer.add_child(menu_visuals)
+	layer.move_child(menu_visuals, 0)
+	menu_visuals.bind(overlay, title_label, hud, subtitle_label, mission_label,
+		play_button, shop_button, next_skin_button)
 	_refresh_hud()
 
 func _show_menu(heading: String, message: String, action: String) -> void:
@@ -194,8 +223,6 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	reward_button.visible = false
 
 func _primary_action() -> void:
-	if retry_lock > 0.0:
-		return
 	if menu_mode == "shop":
 		_shop_action()
 	elif paused:
@@ -215,9 +242,14 @@ func start_game() -> void:
 	trails.clear()
 	feedback = ""
 	feedback_timer = 0.0
+	combo_banner_time = 0.0
 	shield_charges = 0
 	magnet_time = 0.0
 	powerup_clock = 11.0
+	overdrive_time = 0.0
+	phase_time = 0.0
+	gem_rush_time = 0.0
+	next_crystal_route = 9.0
 	mission_seconds = 0.0
 	_check_daily_reset()
 	elapsed = 0.0
@@ -232,7 +264,6 @@ func start_game() -> void:
 	game_over = false
 	continued = false
 	invulnerable = 0.0
-	retry_lock = 0.0
 	hint.text = "TAP LEFT / RIGHT • A / D"
 	overlay.visible = false
 	pause_button.visible = true
@@ -240,10 +271,6 @@ func start_game() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
-	if retry_lock > 0.0:
-		retry_lock = maxf(0.0, retry_lock - delta)
-		if retry_lock <= 0.0 and game_over:
-			play_button.disabled = false
 	if not running or paused:
 		return
 
@@ -253,6 +280,9 @@ func _process(delta: float) -> void:
 	elapsed += dt
 	invulnerable = maxf(0.0, invulnerable - dt)
 	magnet_time = maxf(0.0, magnet_time - dt)
+	overdrive_time = maxf(0.0, overdrive_time - dt)
+	phase_time = maxf(0.0, phase_time - dt)
+	gem_rush_time = maxf(0.0, gem_rush_time - dt)
 	mission_seconds += dt
 	if mission_seconds >= 1.0:
 		var seconds := int(mission_seconds)
@@ -272,15 +302,15 @@ func _process(delta: float) -> void:
 
 	# Speed rises with time; later tiers introduce more difficult patterns.
 	speed = minf(680.0, 270.0 + elapsed * 7.0)
-	powerup_clock -= dt
-	if powerup_clock <= 0.0:
-		_spawn_powerup()
-		powerup_clock = rng.randf_range(13.0, 19.0)
 	spawn_clock -= dt
 	if spawn_clock <= 0.0:
 		_spawn_row()
 		# Maintain a fixed spatial gap so high speeds do not make patterns impossible.
 		spawn_clock = ROW_GAP / speed
+	powerup_clock -= dt
+	if powerup_clock <= 0.0:
+		_spawn_powerup()
+		powerup_clock = rng.randf_range(13.0, 19.0)
 
 	for i in range(objects.size() - 1, -1, -1):
 		var obj: Dictionary = objects[i]
@@ -290,6 +320,10 @@ func _process(delta: float) -> void:
 		var crosses := previous_y <= PLAYER_Y + HIT_Y and next_y >= PLAYER_Y - HIT_Y
 		var dx := absf(player_x - LANES[int(obj["lane"])])
 		var collision := _swept_hit(previous_x, player_x, previous_y, next_y, LANES[int(obj["lane"])])
+		if collision and obj["kind"] == "block" and phase_time > 0.0:
+			_burst(Vector2(player_x, PLAYER_Y), PHASE_COLOR, 10)
+			objects.remove_at(i)
+			continue
 		if collision and obj["kind"] == "block" and invulnerable <= 0.0:
 			if shield_charges > 0:
 				shield_charges -= 1
@@ -302,28 +336,41 @@ func _process(delta: float) -> void:
 			last_collision = {"kind": "block", "lane": int(obj["lane"]), "obstacle_y": next_y, "player_x": player_x, "previous_x": previous_x, "target_lane": lane, "speed": speed, "elapsed": elapsed}
 			_end_game()
 			break
-		if crosses and (obj["kind"] == "shield" or obj["kind"] == "magnet") and dx <= HIT_X:
+		if crosses and obj["kind"] in POWERUPS and dx <= HIT_X:
 			if obj["kind"] == "shield":
 				shield_charges = 1
 				_feedback("SHIELD READY")
-			else:
+			elif obj["kind"] == "magnet":
 				magnet_time = 8.0
 				_feedback("MAGNET 8 SECONDS")
+			elif obj["kind"] == "overdrive":
+				overdrive_time = OVERDRIVE_DURATION
+				_feedback("OVERDRIVE: DOUBLE CRYSTAL POINTS")
+			elif obj["kind"] == "phase":
+				phase_time = PHASE_DURATION
+				_feedback("PHASE: PASS THROUGH BLOCKS")
+			else:
+				gem_rush_time = GEM_RUSH_DURATION
+				_feedback("GEM RUSH: DOUBLE GEMS")
 			_burst(Vector2(player_x, PLAYER_Y), CYAN, 14)
 			_tone(820.0, 0.12)
 			objects.remove_at(i)
 			continue
 		if crosses and obj["kind"] == "crystal" and (dx <= HIT_X or (magnet_time > 0.0 and dx <= 145.0)):
-			crystals += 1
-			wallet += 1
+			var gems := 2 if gem_rush_time > 0.0 else 1
+			crystals += gems
+			wallet += gems
 			_advance_mission(0, 1)
 			_save_profile()
 			combo += 1
-			score += 50 * mini(combo, 5)
+			var crystal_points := 50 * mini(combo, 5)
+			if overdrive_time > 0.0:
+				crystal_points *= 2
+			score += crystal_points
 			hint.text = "CRYSTAL COMBO x%d" % mini(combo, 5)
 			_burst(Vector2(LANES[int(obj["lane"])], PLAYER_Y), GOLD, 14)
-			_feedback("+%d CRYSTAL" % (50 * mini(combo, 5)))
-			_tone(660.0 + float(mini(combo, 6)) * 70.0, 0.08)
+			_feedback("+%d CRYSTAL" % crystal_points)
+			_combo_cue(660.0, 0.08)
 			objects.remove_at(i)
 			continue
 		if previous_y <= PLAYER_Y and next_y > PLAYER_Y and obj["kind"] == "block" and not bool(obj.get("near", false)):
@@ -335,7 +382,7 @@ func _process(delta: float) -> void:
 				hint.text = "NEAR MISS! COMBO x%d" % mini(combo, 5)
 				_burst(Vector2(LANES[int(obj["lane"])], PLAYER_Y), PINK, 6)
 				_feedback("NEAR MISS +%d" % (25 * mini(combo, 5)))
-				_tone(480.0, 0.05)
+				_combo_cue(480.0, 0.05)
 		if next_y > HEIGHT + 70.0:
 			objects.remove_at(i)
 		else:
@@ -355,6 +402,10 @@ func _swept_hit(x0: float, x1: float, y0: float, y1: float, block_x: float) -> b
 	return minf(xa, xb) <= block_x + HIT_X and maxf(xa, xb) >= block_x - HIT_X
 
 func _spawn_row() -> void:
+	if queued_rows.is_empty() and elapsed >= next_crystal_route:
+		var route: Array = CRYSTAL_ROUTES[rng.randi_range(0, CRYSTAL_ROUTES.size() - 1)]
+		queued_rows.assign(route)
+		next_crystal_route = elapsed + 18.0
 	if queued_rows.is_empty():
 		var tier := 0
 		if elapsed >= 60.0:
@@ -386,7 +437,9 @@ func _spawn_row() -> void:
 			reachable.append(n)
 	if not reachable.is_empty():
 		last_safe_lane = reachable[rng.randi_range(0, reachable.size() - 1)]
-	if safe.size() > 0:
+	if row.contains("R"):
+		objects.append({"lane": row.find("R"), "y": -55.0, "kind": "crystal", "route": true})
+	elif not safe.is_empty():
 		var crystal_lane: int = safe[rng.randi_range(0, safe.size() - 1)]
 		if row.contains("C"):
 			crystal_lane = row.find("C")
@@ -414,17 +467,23 @@ func _end_game() -> void:
 	combo = 0
 	_burst(Vector2(player_x, PLAYER_Y), PINK, 25)
 	_tone(150.0, 0.18)
-	if score > best:
+	var previous_best := best
+	var comparison := "%d POINTS TO TIE BEST" % (best - score)
+	if score > previous_best:
 		best = score
 		_save_best()
+		comparison = "NEW PERSONAL BEST"
+	elif score == previous_best:
+		comparison = "PERSONAL BEST MATCHED"
 	_save_profile()
-	_show_menu("GAME OVER", "SCORE %d   BEST %d\nRUN CRYSTALS %d  BANK %d" % [score, best, crystals, wallet], "PLAY AGAIN")
-	# Prevent a death-time tap from instantly triggering a restart.
-	retry_lock = 0.65
-	play_button.disabled = true
+	_show_menu("GAME OVER", "SCORE %d   BEST %d\n%s\nRUN CRYSTALS %d  BANK %d" %
+		[score, best, comparison, crystals, wallet], "RETRY")
+	play_button.disabled = false
 
 func _refresh_hud() -> void:
-	var value := "SCORE %d    BEST %d\nGEMS %d    BANK %d    COMBO x%d\nSHIELD %d    MAGNET %.0fs" % [score, best, crystals, wallet, mini(combo, 5), shield_charges, magnet_time]
+	var value := "SCORE  %06d     BEST  %06d\nGEMS  %d    BANK  %d    COMBO  x%d\nSHIELD  %d     MAGNET  %.0fs" % [score, best, crystals, wallet, mini(combo, 5), shield_charges, magnet_time]
+	if overdrive_time > 0.0:
+		value += "  |  2X %.0fs" % ceilf(overdrive_time)
 	if hud != null and value != last_hud:
 		hud.text = value
 		last_hud = value
@@ -474,12 +533,12 @@ func _spawn_powerup() -> void:
 	# Spawn only in a lane with no newly spawned obstacle; pickups are optional.
 	var free_lanes: Array[int] = [0, 1, 2]
 	for obj in objects:
-		if absf(float(obj["y"]) + 55.0) < 80.0 and obj["kind"] == "block":
+		if absf(float(obj["y"]) + 55.0) < 80.0:
 			free_lanes.erase(int(obj["lane"]))
 	if free_lanes.is_empty():
 		return
 	var target: int = free_lanes[rng.randi_range(0, free_lanes.size() - 1)]
-	objects.append({"lane": target, "y": -55.0, "kind": "shield" if rng.randf() < 0.5 else "magnet"})
+	objects.append({"lane": target, "y": -55.0, "kind": POWERUPS[rng.randi_range(0, POWERUPS.size() - 1)]})
 
 func _setup_audio() -> void:
 	sound_player = AudioStreamPlayer.new()
@@ -491,6 +550,15 @@ func _setup_audio() -> void:
 	add_child(sound_player)
 	sound_player.play()
 	sound_stream = sound_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+func _combo_cue(base_pitch: float, duration: float) -> void:
+	var pitch := base_pitch + float(mini(combo, 5)) * 70.0
+	if combo == 3 or combo == 5 or combo == 10:
+		combo_banner = "MAX MULTIPLIER x5" if combo == 5 else "%d HIT STREAK" % combo
+		combo_banner_time = 0.85
+		_tone(pitch + 180.0, 0.15)
+	else:
+		_tone(pitch, duration)
 
 func _tone(frequency: float, duration: float) -> void:
 	if sound_stream == null:
@@ -516,6 +584,7 @@ func _feedback(message: String) -> void:
 func _animate_fx(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	feedback_timer = maxf(0.0, feedback_timer - dt)
+	combo_banner_time = maxf(0.0, combo_banner_time - dt)
 	for i in range(sparks.size() - 1, -1, -1):
 		var fx: Dictionary = sparks[i]
 		fx["life"] = float(fx["life"]) - dt
@@ -534,22 +603,39 @@ func _animate_fx(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Vector2(WIDTH, HEIGHT)), BG)
-	for x in LANES:
-		draw_line(Vector2(x, 115), Vector2(x, HEIGHT), Color(0.0, 0.7, 1.0, 0.13), 10.0)
-		draw_line(Vector2(x, 115), Vector2(x, HEIGHT), Color("286c9e"), 2.0)
-	var offset := fmod(elapsed * speed * 0.2, 85.0)
-	for y in range(135, 950, 85):
+	draw_rect(Rect2(Vector2.ZERO, Vector2(WIDTH, HEIGHT)), Color("08091c"))
+	for i in range(3):
+		var x: float = LANES[i]
+		var asphalt := Color("15203a") if i == lane else Color("10152c")
+		draw_rect(Rect2(x - 65, 112, 130, HEIGHT - 112), asphalt)
+		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color("263b57"), 1.0)
+	for x in [45.0, 175.0, 305.0, 435.0]:
+		var rail := Color("a17cff") if x == 45.0 or x == 435.0 else Color("586284")
+		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color(rail, 0.15), 8.0)
+		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color(rail, 0.75), 1.0)
+	var offset := fposmod(elapsed * speed * 0.28, 72.0)
+	for y in range(60, 854, 72):
 		var yy := float(y) + offset
-		if yy < HEIGHT:
-			draw_line(Vector2(50, yy), Vector2(430, yy), Color("193357"), 1.0)
+		if yy > 115.0 and yy < HEIGHT:
+			draw_line(Vector2(45, yy), Vector2(435, yy), Color("252d53"))
+			for x in [32.0, 448.0]:
+				draw_line(Vector2(x, yy), Vector2(x, yy + 12), Color("7362bd"), 2.0)
+	draw_line(Vector2(46, PLAYER_Y), Vector2(434, PLAYER_Y), Color(CYAN, 0.18), 2.0)
 	for fx in trails:
 		var alpha := float(fx["life"]) / 0.22
-		draw_circle(Vector2(fx["position"]), 19.0 * alpha, Color(0.1, 0.9, 1.0, alpha * 0.24))
+		var intensity := float(mini(combo, 5)) / 5.0
+		var trail_color := Color("38eaff").lerp(Color("a98aff"), intensity)
+		draw_circle(Vector2(fx["position"]), (19.0 + intensity * 7.0) * alpha,
+			Color(trail_color, alpha * (0.24 + intensity * 0.12)))
 	draw_circle(Vector2(player_x, PLAYER_Y), 40.0 + sin(pulse * 9.0) * 2.0, Color(0.1, 0.9, 1.0, 0.13))
 	draw_circle(Vector2(player_x, PLAYER_Y), 33.0, Color(0.23, 0.92, 1.0, 0.2))
 	var orb_color: Color = SKIN_COLORS[selected_skin]
-	draw_circle(Vector2(player_x, PLAYER_Y), 21.0, orb_color if invulnerable <= 0.0 else GOLD)
+	var core := Vector2(player_x, PLAYER_Y)
+	var rim := orb_color if invulnerable <= 0.0 else GOLD
+	draw_circle(core, 23.0, Color("081626"))
+	draw_arc(core, 22.0, 0.0, TAU, 40, rim, 3.0, true)
+	draw_arc(core, 17.0, pulse * 3.2, pulse * 3.2 + PI, 28, Color(rim, 0.7), 2.0, true)
+	draw_circle(core, 10.0, rim.lightened(0.45), true, -1.0, true)
 	if shield_charges > 0:
 		draw_circle(Vector2(player_x, PLAYER_Y), 48.0, Color(0.1, 0.9, 1.0, 0.09))
 		draw_arc(Vector2(player_x, PLAYER_Y), 37.0, 0.0, TAU, 48, CYAN, 5.0)
@@ -558,23 +644,58 @@ func _draw() -> void:
 		var magnet_tint := Color("ba7aff")
 		draw_arc(Vector2(player_x, PLAYER_Y), 53.0, -PI * 0.8 + pulse * 1.6, PI * 0.8 + pulse * 1.6, 36, magnet_tint, 4.0)
 		draw_arc(Vector2(player_x, PLAYER_Y), 59.0, PI * 0.2 - pulse * 1.6, PI * 1.4 - pulse * 1.6, 36, Color(0.73, 0.48, 1.0, 0.6), 3.0)
-	draw_circle(Vector2(player_x - 7, PLAYER_Y - 8), 6.0, Color.WHITE)
+	if overdrive_time > 0.0:
+		draw_arc(core, 30.0, pulse * 3.0, pulse * 3.0 + TAU * 0.85, 48, GOLD, 3.0, true)
+	if phase_time > 0.0:
+		draw_arc(core, 34.0, -pulse * 4.0, -pulse * 4.0 + PI * 1.6, 40, PHASE_COLOR, 3.0, true)
+	if gem_rush_time > 0.0:
+		draw_arc(core, 39.0, pulse * 2.0, pulse * 2.0 + PI * 1.5, 40, GEM_RUSH_COLOR, 3.0, true)
+	if running and (phase_time > 0.0 or gem_rush_time > 0.0):
+		draw_rect(Rect2(70, 797, 340, 34), Color("10152d"))
+		if phase_time > 0.0:
+			draw_string(ThemeDB.fallback_font, Vector2(70, 820), "PHASE  %ds" % ceili(phase_time),
+				HORIZONTAL_ALIGNMENT_CENTER, 170, 16, PHASE_COLOR)
+		if gem_rush_time > 0.0:
+			draw_string(ThemeDB.fallback_font, Vector2(240, 820), "GEM RUSH  %ds" % ceili(gem_rush_time),
+				HORIZONTAL_ALIGNMENT_CENTER, 170, 16, GEM_RUSH_COLOR)
 	for obj in objects:
 		var p := Vector2(LANES[int(obj["lane"])], float(obj["y"]))
-		if obj["kind"] == "shield" or obj["kind"] == "magnet":
+		if obj["kind"] in ["phase", "gem_rush"]:
+			var is_phase: bool = obj["kind"] == "phase"
+			var color := PHASE_COLOR if is_phase else GEM_RUSH_COLOR
+			draw_circle(p, 22.0, Color(color, 0.24))
+			draw_arc(p, 19.0, 0.0, TAU, 32, color, 2.0, true)
+			draw_string(ThemeDB.fallback_font, p + Vector2(-19, 6), "PH" if is_phase else "G+",
+				HORIZONTAL_ALIGNMENT_CENTER, 38, 15, color)
+		elif obj["kind"] == "overdrive":
+			draw_circle(p, 22.0, Color(GOLD, 0.19))
+			draw_arc(p, 19.0, 0.0, TAU, 32, GOLD, 2.0, true)
+			draw_string(ThemeDB.fallback_font, p + Vector2(-16, 6), "2X",
+				HORIZONTAL_ALIGNMENT_CENTER, 32, 15, GOLD)
+		elif obj["kind"] == "shield" or obj["kind"] == "magnet":
 			var tint: Color = CYAN if obj["kind"] == "shield" else Color("ad70ff")
 			draw_circle(p, 23.0, Color(tint.r, tint.g, tint.b, 0.18))
 			draw_arc(p, 17.0, 0.0, TAU, 24, tint, 4.0)
 			draw_line(p + Vector2(-8, 0), p + Vector2(8, 0), tint, 3.0)
 		elif obj["kind"] == "block":
-			draw_rect(Rect2(p - Vector2(40, 33), Vector2(80, 66)), Color(1.0, 0.1, 0.5, 0.13))
-			draw_rect(Rect2(p - Vector2(33, 26), Vector2(66, 52)), PINK)
-			draw_rect(Rect2(p - Vector2(23, 17), Vector2(46, 34)), Color("831d51"))
+			var hazard := PackedVector2Array([p + Vector2(-24, -26), p + Vector2(24, -26),
+				p + Vector2(33, -17), p + Vector2(33, 17), p + Vector2(24, 26),
+				p + Vector2(-24, 26), p + Vector2(-33, 17), p + Vector2(-33, -17)])
+			draw_rect(Rect2(p - Vector2(38, 31), Vector2(76, 62)), Color(PINK, 0.14))
+			draw_colored_polygon(hazard, Color("43132e"))
+			hazard.append(hazard[0])
+			draw_polyline(hazard, PINK, 3.0, true)
+			for stripe in [-14.0, 0.0, 14.0]:
+				draw_line(p + Vector2(stripe - 6.0, 9), p + Vector2(stripe + 6.0, -9),
+					Color("ff8ab0"), 3.0, true)
 		else:
+			if obj.get("route", false):
+				draw_arc(p, 32.0, -PI, PI, 32, Color(CYAN, 0.75), 2.0, true)
 			draw_circle(p, 29.0, Color(1.0, 0.85, 0.25, 0.12))
 			var scale := 1.0 + 0.08 * sin(pulse * 8.0 + p.y * 0.03)
 			var diamond := PackedVector2Array([p + Vector2(0, -23) * scale, p + Vector2(18, 0) * scale, p + Vector2(0, 23) * scale, p + Vector2(-18, 0) * scale])
 			draw_colored_polygon(diamond, GOLD)
+			draw_colored_polygon(PackedVector2Array([diamond[0], diamond[1], diamond[2], p]), Color("ffae41"))
 	for fx in sparks:
 		var alpha := float(fx["life"]) / 0.4
 		var tint: Color = fx["color"]
@@ -582,6 +703,12 @@ func _draw() -> void:
 		draw_circle(Vector2(fx["position"]), 3.0 + 2.0 * alpha, tint)
 	if feedback_timer > 0.0:
 		draw_string(ThemeDB.fallback_font, Vector2(100, PLAYER_Y - 80.0 - (0.8 - feedback_timer) * 30.0), feedback, HORIZONTAL_ALIGNMENT_CENTER, 280, 23, GOLD)
+	if running and combo_banner_time > 0.0:
+		var opacity := minf(combo_banner_time * 4.0, 1.0)
+		draw_rect(Rect2(100, 144, 280, 36), Color(0.07, 0.09, 0.19, opacity * 0.94))
+		draw_rect(Rect2(100, 144, 280, 36), Color(CYAN, opacity * 0.8), false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(100, 169), combo_banner,
+			HORIZONTAL_ALIGNMENT_CENTER, 280, 18, Color(CYAN, opacity))
 
 func _check_daily_reset() -> void:
 	var today := Time.get_date_string_from_system(false)
