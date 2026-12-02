@@ -25,3 +25,9 @@ This test validates **existence of a planned route**, not whether an actual huma
 5. Do not publish an Android release until the gameplay test and real-device QA pass.
 
 The repository was edited through GitHub; this change has **not** yet been run in Godot, since the Godot executable is unavailable in the editing environment.
+
+## Reaction timing and seeded survival follow-up
+
+The scheduler now reserves 200 ms reaction time, 72.2 ms lane travel, and 100 ms frame margin beyond the collision band at the current speed. Cosmetic randomness is separated from gameplay RNG. Fatal collisions capture obstacle positions, player position, speed and elapsed time.
+
+Run `godot --headless --path . --script res://tests/test_seeded_survival.gd` for 100 seeded 120-second fixed-step trials. This new route-following harness uses planned lane metadata (not human visual perception), delayed movement, suppressed save writes, and JSON collision diagnostics. It does not replace manual device QA or prove all human choices are recoverable. Existing historical autoplay source was not located; this is a new harness. No Godot execution or passing results have been verified.
