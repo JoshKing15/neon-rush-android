@@ -26,7 +26,7 @@ const MAX_OBSTACLE_SPEED := 680.0
 const REACTION_SECONDS := 0.20
 const FRAME_MARGIN_SECONDS := 0.10
 const LANE_TRAVEL_SECONDS := 130.0 / MOVE_SPEED
-const MIN_ROW_SECONDS := 2.0 * HIT_Y / MAX_OBSTACLE_SPEED + REACTION_SECONDS + LANE_TRAVEL_SECONDS + FRAME_MARGIN_SECONDS
+const MIN_CLEAR_SECONDS := REACTION_SECONDS + LANE_TRAVEL_SECONDS + FRAME_MARGIN_SECONDS
 
 # Every row uses X=block, .=open; C marks a collectible in an open lane.
 # Rows are scheduled sequentially; a path must exist for one-step movement.
@@ -285,7 +285,7 @@ func _process(delta: float) -> void:
 	if spawn_clock <= 0.0:
 		_spawn_row()
 		# Maintain a fixed spatial gap so high speeds do not make patterns impossible.
-		spawn_clock = maxf(ROW_GAP / speed, MIN_ROW_SECONDS)
+		spawn_clock = maxf(ROW_GAP / speed, 2.0 * HIT_Y / speed + MIN_CLEAR_SECONDS)
 
 	for i in range(objects.size() - 1, -1, -1):
 		var obj: Dictionary = objects[i]
