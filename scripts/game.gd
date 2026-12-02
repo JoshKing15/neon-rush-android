@@ -22,6 +22,11 @@ const HIT_X := 44.0
 const NEAR_X := 145.0
 const MOVE_SPEED := 1800.0
 const ROW_GAP := 190.0
+const MAX_OBSTACLE_SPEED := 680.0
+const REACTION_SECONDS := 0.20
+const FRAME_MARGIN_SECONDS := 0.10
+const LANE_TRAVEL_SECONDS := 130.0 / MOVE_SPEED
+const MIN_CLEAR_SECONDS := REACTION_SECONDS + LANE_TRAVEL_SECONDS + FRAME_MARGIN_SECONDS
 
 # Every row uses X=block, .=open; C marks a collectible in an open lane.
 # Rows are scheduled sequentially; a path must exist for one-step movement.
@@ -30,6 +35,8 @@ const MEDIUM := [["XX."], ["X.X"], [".XX"], ["X..", ".X."], ["..X", ".X."], [".X
 const HARD := [["XX.", ".X.", "X.."], [".XX", "X..", "..X"], ["X.X", ".X.", "X.X"], ["..X", "X..", "..X"]]
 
 var rng := RandomNumberGenerator.new()
+var fx_rng := RandomNumberGenerator.new()
+var last_collision: Dictionary = {}
 var objects: Array[Dictionary] = []
 var lane := 1
 var player_x := 240.0
@@ -50,6 +57,7 @@ var invulnerable := 0.0
 var last_hud := ""
 var last_safe_lane := 1
 var queued_rows: Array[String] = []
+var queued_safe_lanes: Array[int] = []
 var sparks: Array[Dictionary] = []
 var trails: Array[Dictionary] = []
 var pulse := 0.0
@@ -84,6 +92,7 @@ var pause_button: Button
 
 func _ready() -> void:
 	rng.randomize()
+	fx_rng.randomize()
 	_load_best()
 	_load_profile()
 	_build_ui()
@@ -205,7 +214,9 @@ func start_game() -> void:
 	player_x = LANES[lane]
 	last_safe_lane = 1
 	objects.clear()
+	last_collision.clear()
 	queued_rows.clear()
+	queued_safe_lanes.clear()
 	sparks.clear()
 	trails.clear()
 	feedback = ""
@@ -265,7 +276,7 @@ func _process(delta: float) -> void:
 		score_fraction -= float(gained)
 
 	# Speed rises with time; later tiers introduce more difficult patterns.
-	speed = minf(680.0, 270.0 + elapsed * 7.0)
+	speed = minf(MAX_OBSTACLE_SPEED, 270.0 + elapsed * 7.0)
 	powerup_clock -= dt
 	if powerup_clock <= 0.0:
 		_spawn_powerup()
@@ -274,7 +285,7 @@ func _process(delta: float) -> void:
 	if spawn_clock <= 0.0:
 		_spawn_row()
 		# Maintain a fixed spatial gap so high speeds do not make patterns impossible.
-		spawn_clock = ROW_GAP / speed
+		spawn_clock = maxf(ROW_GAP / speed, 2.0 * HIT_Y / speed + MIN_CLEAR_SECONDS)
 
 	for i in range(objects.size() - 1, -1, -1):
 		var obj: Dictionary = objects[i]
@@ -292,6 +303,7 @@ func _process(delta: float) -> void:
 				objects.remove_at(i)
 				continue
 			objects[i] = obj
+			last_collision = {"elapsed": elapsed, "speed": speed, "player_x": player_x, "target_lane": lane, "obstacle": obj.duplicate(), "objects": objects.duplicate(true)}
 			_end_game()
 			break
 		if crosses and (obj["kind"] == "shield" or obj["kind"] == "magnet") and dx <= HIT_X:
@@ -344,51 +356,63 @@ func _spawn_row() -> void:
 		elif elapsed >= 25.0:
 			tier = 1
 		var patterns: Array = EASY if tier == 0 else (MEDIUM if tier == 1 else HARD)
-		var candidates: Array = []
+		var candidates: Array[Dictionary] = []
 		for pattern in patterns:
-			if _pattern_reachable(pattern, last_safe_lane):
-				candidates.append(pattern)
+			var path: Array[int] = _plan_safe_lanes(pattern, last_safe_lane)
+			if not path.is_empty():
+				candidates.append({"rows": pattern, "path": path})
 		if candidates.is_empty():
+			# Prefer an empty row over generating an impossible route.
 			queued_rows.append("...")
+			queued_safe_lanes.append(last_safe_lane)
 		else:
-			var selected: Array = candidates[rng.randi_range(0, candidates.size() - 1)]
-			for row in selected:
-				queued_rows.append(row)
+			var selected: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)]
+			var selected_rows: Array = selected["rows"]
+			var selected_path: Array = selected["path"]
+			for i in range(selected_rows.size()):
+				queued_rows.append(str(selected_rows[i]))
+				queued_safe_lanes.append(int(selected_path[i]))
 	var row: String = queued_rows.pop_front()
+	# Consume the same planned route that made the complete pattern reachable.
+	# Picking a random open lane here can strand the next row on a dead-end.
+	last_safe_lane = queued_safe_lanes.pop_front()
 	var safe: Array[int] = []
 	for n in range(3):
 		if row.substr(n, 1) != "X":
 			safe.append(n)
 		else:
-			objects.append({"lane": n, "y": -55.0, "kind": "block", "near": false})
-	# Prefer reachable safe lane closest to previous planned path.
-	var reachable: Array[int] = []
-	for n in safe:
-		if absi(n - last_safe_lane) <= 1:
-			reachable.append(n)
-	if not reachable.is_empty():
-		last_safe_lane = reachable[rng.randi_range(0, reachable.size() - 1)]
-	if safe.size() > 0:
+			objects.append({"lane": n, "y": -55.0, "kind": "block", "near": false, "safe_lane": last_safe_lane})
+	if not safe.is_empty():
 		var crystal_lane: int = safe[rng.randi_range(0, safe.size() - 1)]
 		if row.contains("C"):
 			crystal_lane = row.find("C")
 		if rng.randf() < 0.75:
 			objects.append({"lane": crystal_lane, "y": -55.0, "kind": "crystal"})
 
-func _pattern_reachable(pattern: Array, initial_lane: int) -> bool:
-	var reachable: Array[int] = [initial_lane]
-	for row in pattern:
-		var next_lanes: Array[int] = []
+func _plan_safe_lanes(pattern: Array, initial_lane: int) -> Array[int]:
+	# Keep one complete route for each reachable lane at the current row.
+	# A route is returned only if every row can be crossed by <= one lane step.
+	var paths: Dictionary = {initial_lane: []}
+	for row_value in pattern:
+		var row: String = str(row_value)
+		var next_paths: Dictionary = {}
 		for n in range(3):
 			if row.substr(n, 1) == "X":
 				continue
-			for previous in reachable:
-				if absi(n - previous) <= 1 and not next_lanes.has(n):
-					next_lanes.append(n)
-		if next_lanes.is_empty():
-			return false
-		reachable = next_lanes
-	return true
+			for previous_lane in paths.keys():
+				if absi(n - int(previous_lane)) <= 1:
+					var candidate: Array = (paths[previous_lane] as Array).duplicate()
+					candidate.append(n)
+					next_paths[n] = candidate
+					break
+		if next_paths.is_empty():
+			return []
+		paths = next_paths
+	var chosen_path: Array = paths[paths.keys()[0]]
+	var result: Array[int] = []
+	for step in chosen_path:
+		result.append(int(step))
+	return result
 
 func _end_game() -> void:
 	running = false
@@ -488,8 +512,8 @@ func _burst(origin: Vector2, tint: Color, count: int) -> void:
 	for i in range(count):
 		if sparks.size() >= 80:
 			sparks.pop_front()
-		var angle := rng.randf_range(0.0, TAU)
-		sparks.append({"position": origin, "velocity": Vector2(cos(angle), sin(angle)) * rng.randf_range(65.0, 180.0), "life": 0.4, "color": tint})
+		var angle := fx_rng.randf_range(0.0, TAU)
+		sparks.append({"position": origin, "velocity": Vector2(cos(angle), sin(angle)) * fx_rng.randf_range(65.0, 180.0), "life": 0.4, "color": tint})
 
 func _feedback(message: String) -> void:
 	feedback = message
@@ -684,7 +708,9 @@ func grant_rewarded_continue() -> void:
 	player_x = LANES[lane]
 	last_safe_lane = lane
 	objects.clear()
+	last_collision.clear()
 	queued_rows.clear()
+	queued_safe_lanes.clear()
 	spawn_clock = 1.2
 	invulnerable = 2.0
 	hint.text = "SECOND CHANCE!"
