@@ -31,6 +31,8 @@ def main():
     if not godot:
         print("Godot executable not found. Install Godot 4 and use --godot PATH.", file=sys.stderr)
         return 2
+    if Path(godot).is_file():
+        godot = str(Path(godot).resolve())
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -42,14 +44,17 @@ def main():
         tmp_path = Path(tmp)
         project = tmp_path / "project"
         project.mkdir()
-        for folder in ("scripts", "scenes", "tests"):
-            shutil.copytree(ROOT / folder, project / folder)
+        for folder in ("scripts", "scenes", "tests", "assets"):
+            source = ROOT / folder
+            if source.is_dir():
+                shutil.copytree(source, project / folder)
         shutil.copy2(ROOT / "project.godot", project / "project.godot")
         # Distinct project name and OS data directories protect existing player saves.
         cfg = (project / "project.godot").read_text(encoding="utf-8")
         cfg = cfg.replace('config/name="Neon Rush"', 'config/name="Neon Rush QA Isolated"')
         (project / "project.godot").write_text(cfg, encoding="utf-8")
         env = os.environ.copy()
+        env["NEON_RUSH_QA_SILENT"] = "1"
         for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
             directory = tmp_path / name
             directory.mkdir()
@@ -57,17 +62,31 @@ def main():
         cmd = [str(godot), "--headless", "--audio-driver", "Dummy", "--path", str(project), "--quit-after", "1200" if args.suite == "features" else "24000", "--script", ("res://tests/features_v04.gd" if args.suite == "features" else "res://tests/autoplay.gd"),
                "--", f"--seed={args.seed}", f"--runs={args.runs}", f"--seconds={args.seconds}", f"--report={report_path}"]
         timed_out = False
+        output_text = ""
         try:
-            proc = subprocess.run(cmd, cwd=project, env=env, capture_output=True,
-                                  text=True, errors="replace", timeout=args.timeout, check=False)
-            output_text = proc.stdout + "\n" + proc.stderr
-            exit_code = proc.returncode
+            if (project / "assets").is_dir():
+                imported = subprocess.run(
+                    [str(godot), "--headless", "--path", str(project), "--import"],
+                    cwd=project, env=env, capture_output=True, text=True,
+                    errors="replace", timeout=args.timeout, check=False,
+                )
+                output_text = imported.stdout + "\n" + imported.stderr + "\n"
+                exit_code = imported.returncode
+            else:
+                exit_code = 0
+            if exit_code == 0:
+                proc = subprocess.run(cmd, cwd=project, env=env, capture_output=True,
+                                      text=True, errors="replace", timeout=args.timeout, check=False)
+                output_text += proc.stdout + "\n" + proc.stderr
+                exit_code = proc.returncode
         except subprocess.TimeoutExpired as exc:
             timed_out = True
             exit_code = 124
+
             def as_text(value):
                 return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else (value or "")
-            output_text = as_text(exc.stdout) + "\n" + as_text(exc.stderr) + "\nAUTOPLAY TIMEOUT"
+
+            output_text += as_text(exc.stdout) + "\n" + as_text(exc.stderr) + "\nAUTOPLAY TIMEOUT"
     log_path.write_text(output_text, encoding="utf-8")
     errors = [line for line in output_text.splitlines() if ERROR_RE.search(line)]
     warnings = [line for line in output_text.splitlines() if WARN_RE.search(line) and not ERROR_RE.search(line)]

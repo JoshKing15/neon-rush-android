@@ -65,8 +65,12 @@ var feedback := ""
 var feedback_timer := 0.0
 var combo_banner := ""
 var combo_banner_time := 0.0
+const AudioSettings := preload("res://scripts/audio_settings.gd")
+var audio_settings: AudioSettings
+var audio_button: Button
 var sound_player: AudioStreamPlayer
 var sound_stream: AudioStreamGeneratorPlayback
+var closing := false
 var wallet := 0
 var owned_skins: Array[int] = [0]
 var selected_skin := 0
@@ -97,12 +101,14 @@ var reward_button: Button
 var pause_button: Button
 
 func _ready() -> void:
+	_configure_window_close.call_deferred()
 	rng.randomize()
 	fx_rng.randomize()
 	_load_best()
 	_load_profile()
 	_build_ui()
 	_setup_audio()
+	audio_settings.play_level(1)
 	_show_menu("NEON RUSH", "TAP LEFT OR RIGHT TO STEP ONE LANE\nDodge blocks. Chain crystals and near-misses.", "PLAY")
 
 func _build_ui() -> void:
@@ -207,7 +213,23 @@ func _build_ui() -> void:
 	layer.move_child(menu_visuals, 0)
 	menu_visuals.bind(overlay, title_label, hud, subtitle_label, mission_label,
 		play_button, shop_button, next_skin_button)
+	audio_button = Button.new()
+	audio_button.text = "AUDIO SETTINGS"
+	audio_button.custom_minimum_size.y = 42
+	for state in ["normal", "hover", "pressed", "focus"]:
+		audio_button.add_theme_stylebox_override(state, shop_button.get_theme_stylebox(state))
+	audio_button.pressed.connect(_open_audio_settings)
+	stack.add_child(audio_button)
+	audio_settings = AudioSettings.new()
+	layer.add_child(audio_settings)
+	audio_settings.theme = overlay.theme
+	audio_settings.closed.connect(func() -> void: overlay.show())
 	_refresh_hud()
+
+func _open_audio_settings() -> void:
+	audio_settings.play_effect("menu")
+	overlay.hide()
+	audio_settings.show()
 
 func _show_menu(heading: String, message: String, action: String) -> void:
 	menu_mode = "pause" if paused else "main"
@@ -216,6 +238,7 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	mission_label.text = _mission_summary()
 	skin_preview.visible = false
 	shop_button.visible = not paused
+	audio_button.visible = true
 	next_skin_button.visible = false
 	play_button.text = action
 	overlay.visible = true
@@ -231,6 +254,7 @@ func _primary_action() -> void:
 		start_game()
 
 func start_game() -> void:
+	audio_settings.play_level(1)
 	lane = 1
 	last_collision.clear()
 	play_button.disabled = false
@@ -353,6 +377,7 @@ func _process(delta: float) -> void:
 				gem_rush_time = GEM_RUSH_DURATION
 				_feedback("GEM RUSH: DOUBLE GEMS")
 			_burst(Vector2(player_x, PLAYER_Y), CYAN, 14)
+			audio_settings.play_effect("pickup")
 			_tone(820.0, 0.12)
 			objects.remove_at(i)
 			continue
@@ -370,6 +395,7 @@ func _process(delta: float) -> void:
 			hint.text = "CRYSTAL COMBO x%d" % mini(combo, 5)
 			_burst(Vector2(LANES[int(obj["lane"])], PLAYER_Y), GOLD, 14)
 			_feedback("+%d CRYSTAL" % crystal_points)
+			audio_settings.play_effect("crystal")
 			_combo_cue(660.0, 0.08)
 			objects.remove_at(i)
 			continue
@@ -382,6 +408,7 @@ func _process(delta: float) -> void:
 				hint.text = "NEAR MISS! COMBO x%d" % mini(combo, 5)
 				_burst(Vector2(LANES[int(obj["lane"])], PLAYER_Y), PINK, 6)
 				_feedback("NEAR MISS +%d" % (25 * mini(combo, 5)))
+				audio_settings.play_effect("near_miss")
 				_combo_cue(480.0, 0.05)
 		if next_y > HEIGHT + 70.0:
 			objects.remove_at(i)
@@ -466,6 +493,7 @@ func _end_game() -> void:
 	game_over = true
 	combo = 0
 	_burst(Vector2(player_x, PLAYER_Y), PINK, 25)
+	audio_settings.play_effect("impact")
 	_tone(150.0, 0.18)
 	var previous_best := best
 	var comparison := "%d POINTS TO TIE BEST" % (best - score)
@@ -505,7 +533,31 @@ func _resume() -> void:
 	overlay.visible = false
 	pause_button.visible = true
 
+func _configure_window_close() -> void:
+	if get_tree().current_scene == self:
+		get_tree().auto_accept_quit = false
+
+func _close_game() -> void:
+	if closing:
+		return
+	closing = true
+	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
+	get_viewport().gui_disable_input = true
+	audio_settings.stop_playback()
+	sound_stream = null
+	if is_instance_valid(sound_player):
+		sound_player.stop()
+		sound_player.stream = null
+	# Let the audio mixer retire its playback objects while the tree is still alive.
+	await get_tree().create_timer(0.15).timeout
+	get_tree().quit()
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(audio_settings):
+		_close_game()
+		return
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		if running and not paused:
 			_pause()
@@ -541,12 +593,16 @@ func _spawn_powerup() -> void:
 	objects.append({"lane": target, "y": -55.0, "kind": POWERUPS[rng.randi_range(0, POWERUPS.size() - 1)]})
 
 func _setup_audio() -> void:
+	if OS.get_environment("NEON_RUSH_QA_SILENT") == "1":
+		return
 	sound_player = AudioStreamPlayer.new()
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 22050.0
 	generator.buffer_length = 0.3
 	sound_player.stream = generator
-	sound_player.volume_db = -12.0
+	sound_player.volume_db = -80.0 if audio_settings.tones_muted else -12.0
+	audio_settings.tones_mute_changed.connect(func(muted: bool) -> void:
+		sound_player.volume_db = -80.0 if muted else -12.0)
 	add_child(sound_player)
 	sound_player.play()
 	sound_stream = sound_player.get_stream_playback() as AudioStreamGeneratorPlayback
@@ -561,7 +617,7 @@ func _combo_cue(base_pitch: float, duration: float) -> void:
 		_tone(pitch, duration)
 
 func _tone(frequency: float, duration: float) -> void:
-	if sound_stream == null:
+	if sound_stream == null or audio_settings.tones_muted:
 		return
 	var count := mini(int(duration * 22050.0), sound_stream.get_frames_available())
 	for i in range(count):
@@ -737,6 +793,7 @@ func _open_shop() -> void:
 	if running or paused:
 		return
 	menu_mode = "shop"
+	audio_button.visible = false
 	shop_index = selected_skin
 	shop_button.visible = false
 	next_skin_button.visible = true

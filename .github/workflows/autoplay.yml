@@ -2,6 +2,11 @@ name: Neon Rush Auto-Play QA
 
 on:
   workflow_dispatch:
+    inputs:
+      extended_qa:
+        description: Run the v0.4.2 extended gameplay checks
+        type: boolean
+        default: false
   push:
     branches: ["fix/v0.4.2-gameplay-stability"]
 
@@ -11,7 +16,7 @@ permissions:
 jobs:
   autoplay:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Check out game
         uses: actions/checkout@v4
@@ -27,6 +32,9 @@ jobs:
           chmod +x /tmp/Godot_v4.4.1-stable_linux.x86_64
           /tmp/Godot_v4.4.1-stable_linux.x86_64 --headless --version
 
+      - name: Import project assets
+        run: /tmp/Godot_v4.4.1-stable_linux.x86_64 --headless --path . --import
+
       - name: Run diagnostic batch first
         run: |
           python3 tools/run_autoplay.py --godot /tmp/Godot_v4.4.1-stable_linux.x86_64 --runs 5 --seconds 60 --timeout 180 --output reports/diagnostic
@@ -39,6 +47,18 @@ jobs:
             --runs 100 --seconds 60 --timeout 900 \
             --output reports
 
+      - name: Run extended v0.4.2 gameplay QA
+        if: inputs.extended_qa
+        shell: bash
+        run: |
+          set -u
+          godot=/tmp/Godot_v4.4.1-stable_linux.x86_64
+          result=0
+          python3 tools/run_autoplay.py --godot "$godot" --runs 100 --seconds 120 --timeout 1200 --output reports/extended/120s || result=1
+          python3 tools/run_autoplay.py --godot "$godot" --runs 100 --seconds 180 --timeout 1800 --output reports/extended/180s || result=1
+          python3 tools/run_autoplay.py --godot "$godot" --runs 20 --seconds 300 --timeout 1200 --output reports/extended/300s || result=1
+          exit "$result"
+
       - name: Run v0.4 feature tests and capture console
         if: always()
         shell: bash
@@ -49,6 +69,8 @@ jobs:
 
       - name: Capture rendered gameplay screenshots
         if: always()
+        env:
+          NEON_RUSH_QA_SILENT: '1'
         shell: bash
         run: |
           sudo apt-get update -qq
