@@ -117,6 +117,7 @@ var adventure_selection := 0
 var adventure_chart: Array[Dictionary] = []
 var adventure_row := 0
 var adventure_pickups := 0
+var adventure_hits := 0
 var adventure_rows_cleared := 0
 var adventure_section := ""
 var adventure_cue_until := 0.0
@@ -324,7 +325,10 @@ func _open_adventure() -> void:
 		var slot := adventure_slots[i]
 		var name: String = AdventureLevels.LEVELS[i]["name"]
 		slot.disabled = not adventure.is_unlocked(i)
-		slot.text = "%02d  %s\n%s" % [i + 1, name, "LOCKED" if slot.disabled else "%d / 3 stars" % adventure.stars[i]]
+		var progress_text := "%d / 3 stars" % adventure.stars[i]
+		if adventure.clean_clears[i]:
+			progress_text += "  •  CLEAN"
+		slot.text = "%02d  %s\n%s" % [i + 1, name, "LOCKED" if slot.disabled else progress_text]
 	_refresh_hud()
 	queue_redraw()
 
@@ -334,8 +338,12 @@ func _show_adventure_briefing(index: int) -> void:
 	adventure_selection = index
 	var level: Dictionary = AdventureLevels.LEVELS[index]
 	var goals: Array = level["stars"]
-	_show_menu(str(level["name"]).to_upper(), "NEON DISTRICT  /  LEVEL %02d\n%s\n\n2 STARS: %d CRYSTALS   •   3 STARS: %d" %
-		[index + 1, level["tip"], goals[0], goals[1]], "START LEVEL")
+	var replay := "BONUS BADGE: CLEAR WITHOUT TAKING A HIT"
+	if adventure.stars[index] > 0:
+		replay = "BEST SCORE: %d  •  %s" % [adventure.scores[index],
+			"CLEAN CLEAR EARNED" if adventure.clean_clears[index] else "CLEAN CLEAR STILL OPEN"]
+	_show_menu(str(level["name"]).to_upper(), "NEON DISTRICT  /  LEVEL %02d\n%s\n\n2 STARS: %d CRYSTALS   •   3 STARS: %d\n%s" %
+		[index + 1, level["tip"], goals[0], goals[1], replay], "START LEVEL")
 	menu_mode = "adventure_brief"
 	mission_label.hide()
 	shop_button.hide()
@@ -407,6 +415,7 @@ func start_game(index: int = -1) -> void:
 	adventure_row = 0
 	adventure_rows_cleared = 0
 	adventure_pickups = 0
+	adventure_hits = 0
 	adventure_track.clear()
 	adventure_chart.clear()
 	adventure_section = ""
@@ -525,6 +534,8 @@ func _process(delta: float) -> void:
 			objects.remove_at(i)
 			continue
 		if collision and hazard and invulnerable <= 0.0:
+			if adventure_index >= 0:
+				adventure_hits += 1
 			if shield_charges > 0:
 				shield_charges -= 1
 				invulnerable = 1.0
@@ -628,6 +639,7 @@ func _clear_adventure() -> void:
 	running = false
 	var rating := AdventureLevels.rating(adventure_index, adventure_pickups)
 	var new_stars := adventure.record_clear(adventure_index, rating)
+	var achievements := adventure.record_result(adventure_index, score, adventure_hits == 0)
 	var bonus := new_stars * STAR_GEM_BONUS
 	wallet += bonus
 	_save_profile()
@@ -635,9 +647,12 @@ func _clear_adventure() -> void:
 	var level_name: String = AdventureLevels.LEVELS[adventure_index]["name"]
 	var thresholds: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
 	var improvement := "PERFECT CLEAR" if rating == 3 else "NEXT STAR AT %d CRYSTALS" % int(thresholds[rating - 1])
+	var clean_line := "CLEAN CLEAR BADGE EARNED" if achievements["clean"] else (
+		"CLEAN RUN" if adventure_hits == 0 else "%d HIT(S)  •  TRY FOR A CLEAN CLEAR" % adventure_hits)
+	var record := "NEW BEST" if achievements["record"] else "YOUR BEST: %d" % adventure.scores[adventure_index]
 	_show_menu("WARDEN DOWN!" if last_level else "LEVEL CLEAR",
-		"%s  •  %d / 3 STARS\n%d CRYSTALS  •  +%d STAR BONUS\n%s" %
-		[level_name.to_upper(), rating, adventure_pickups, bonus, improvement],
+		"%s  •  %d / 3 STARS\n%d CRYSTALS  •  +%d STAR BONUS\n%s\nSCORE %d  •  %s\n%s" %
+		[level_name.to_upper(), rating, adventure_pickups, bonus, improvement, score, record, clean_line],
 		"LEVEL SELECT" if last_level else "NEXT LEVEL")
 	menu_mode = "adventure_clear"
 	_adventure_result_buttons()
@@ -1153,7 +1168,8 @@ func _shop_action() -> void:
 		subtitle_label.text = "NOT ENOUGH GEMS\nBANK: %d / COST: %d" % [wallet, SKIN_COSTS[shop_index]]
 
 func _save_profile() -> void:
-	var profile := {"version": 1, "best": best, "wallet": wallet, "owned": owned_skins, "selected": selected_skin, "day": mission_day, "progress": mission_progress, "claimed": mission_claimed, "adventure_stars": adventure.stars}
+	var profile := {"version": 1, "best": best, "wallet": wallet, "owned": owned_skins, "selected": selected_skin, "day": mission_day, "progress": mission_progress, "claimed": mission_claimed, "adventure_stars": adventure.stars,
+		"adventure_scores": adventure.scores, "adventure_clean_clears": adventure.clean_clears}
 	var file := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(profile))
@@ -1170,6 +1186,7 @@ func _load_profile() -> void:
 		return
 	var profile: Dictionary = parsed
 	adventure.load_stars(profile.get("adventure_stars", []))
+	adventure.load_records(profile.get("adventure_scores", []), profile.get("adventure_clean_clears", []))
 	best = maxi(best, int(profile.get("best", 0)))
 	wallet = maxi(0, int(profile.get("wallet", 0)))
 	owned_skins = [0]

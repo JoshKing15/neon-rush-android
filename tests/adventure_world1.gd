@@ -65,7 +65,7 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 		game._process(dt)
 		phases[game.adventure_section] = true
 	var result: bool = game.menu_mode == "adventure_clear" and not game.game_over
-	result = result and game.adventure.stars[index] == 3
+	result = result and game.adventure.stars[index] == 3 and game.adventure_hits == 0
 	if index == 9:
 		result = result and phases.has("Warden 1/3: Prism Beam") and phases.has("Warden 2/3: Mirror Drones") and phases.has("Warden 3/3: Overload")
 	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
@@ -123,7 +123,14 @@ func _run() -> void:
 	_check("Rewarded continue does not revive Adventure", not game.rewarded_continue.request() and game.game_over)
 	game.play_button.pressed.emit()
 	_check("Retry starts fresh on the same level", game.adventure_index == 0 and game.running and game.adventure_pickups == 0)
-	game._pause()
+	game.spawn_clock = 999.0
+	game.shield_charges = 1
+	game.objects.append({"lane": 1, "y": 690.0, "kind": "mover", "near": false})
+	game._process(0.05)
+	_check("A moving block can consume a shield and count as a hit", game.running and game.shield_charges == 0 and game.adventure_hits == 1)
+	game.score = 12
+	game._clear_adventure()
+	_check("A shielded clear records a score, not the clean badge", game.adventure.scores[0] == 12 and not game.adventure.clean_clears[0])
 	# First visit at capped 20Hz, then replay at 60Hz. Both must reach all stars.
 	for i in range(LEVELS.LEVELS.size()):
 		var chart := LEVELS.chart(i)
@@ -140,6 +147,9 @@ func _run() -> void:
 			_check("Next level starts from its briefing", game.adventure_index == 1 and game.running)
 		_check("Level %02d three-star replay at 60Hz" % (i + 1), _exercise(i, route, 1.0 / 60.0))
 	_check("Replaying or lowering a rating does not re-award stars", game.adventure.record_clear(0, 1) == 0 and game.adventure.stars[0] == 3)
+	var prior_level_best: int = game.adventure.scores[0]
+	var weaker: Dictionary = game.adventure.record_result(0, 1, false)
+	_check("A worse replay cannot remove records or clean badges", not weaker["record"] and game.adventure.scores[0] == prior_level_best and game.adventure.clean_clears[0])
 	_check("Boss clear returns to the complete world map", game.play_button.text == "LEVEL SELECT")
 	game.play_button.pressed.emit()
 	var restored = GAME.instantiate()
@@ -147,6 +157,10 @@ func _run() -> void:
 	await process_frame
 	restored.set_process(false)
 	_check("Stars and all unlocks persist across scene reload", restored.adventure.stars.count(3) == 10 and restored.adventure.is_unlocked(9))
+	_check("Personal bests and clean badges reload separately from Endless", restored.adventure.scores[0] == prior_level_best and restored.adventure.clean_clears.count(true) == 10)
+	restored._open_adventure()
+	_check("Level select displays saved clean badges", "CLEAN" in restored.adventure_slots[0].text)
+	restored._return_home()
 	_check("Endless best and selected skin survive an Adventure save", restored.best == 4299 and restored.selected_skin == 1 and restored.owned_skins.has(1))
 	restored.play_button.pressed.emit()
 	_check("Main Play still starts Endless", restored.running and restored.adventure_index == -1)

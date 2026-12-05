@@ -3,7 +3,9 @@
 Open this Godot 4.4.1 project and press **F5**. Choose **Adventure / Neon District**.
 Levels clear when the last row passes the player. Crystals award up to three
 stars and open the next level. Level select lets you replay a stage. Replays
-can earn a bonus for a newly earned star, not a star already recorded. **Play
+can earn a bonus for a newly earned star, not a star already recorded. Each
+course also keeps a separate personal best and a **Clean Clear** badge for
+finishing without taking a hit, even a shielded hit. **Play
 Endless** continues to use the original random generation and high score.
 
 | Stage | Gameplay hook |
