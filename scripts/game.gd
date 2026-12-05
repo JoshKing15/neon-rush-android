@@ -93,6 +93,9 @@ var next_skin_button: Button
 var shop_index := 0
 var hud: Label
 var hint: Label
+var swipe_enabled := false
+var swipe := preload("res://scripts/swipe_input.gd").new()
+var clear_cue_stamp := 0
 var overlay: PanelContainer
 var title_label: Label
 var subtitle_label: Label
@@ -248,7 +251,7 @@ func _build_ui() -> void:
 	menu_visuals.bind(overlay, title_label, hud, subtitle_label, mission_label,
 		play_button, shop_button, next_skin_button)
 	audio_button = Button.new()
-	audio_button.text = "AUDIO SETTINGS"
+	audio_button.text = "SETTINGS  /  AUDIO & TOUCH"
 	audio_button.custom_minimum_size.y = 42
 	for state in ["normal", "hover", "pressed", "focus"]:
 		audio_button.add_theme_stylebox_override(state, shop_button.get_theme_stylebox(state))
@@ -278,6 +281,8 @@ func _build_ui() -> void:
 	audio_settings = AudioSettings.new()
 	layer.add_child(audio_settings)
 	audio_settings.theme = overlay.theme
+	audio_settings.add_touch_choice(swipe_enabled)
+	audio_settings.touch_style_changed.connect(_set_swipe_enabled)
 	audio_settings.closed.connect(func() -> void: overlay.show(); _refresh_reward_button())
 	_refresh_hud()
 
@@ -291,6 +296,7 @@ func _secondary_button(label: String) -> Button:
 	return button
 
 func _return_home() -> void:
+	_reset_player_input()
 	rewarded_continue.begin_run()
 	running = false
 	paused = false
@@ -298,13 +304,14 @@ func _return_home() -> void:
 	adventure_index = -1
 	objects.clear()
 	audio_settings.play_level(1)
-	_show_menu("NEON RUSH", "TAP LEFT OR RIGHT TO STEP ONE LANE\nDodge blocks. Chain crystals and near-misses.", "PLAY ENDLESS")
+	_show_menu("NEON RUSH", _control_instruction() + "\nDodge blocks. Chain crystals and near-misses.", "PLAY ENDLESS")
 	_refresh_hud()
 	queue_redraw()
 
 func _open_adventure() -> void:
 	if running and not paused:
 		return
+	_reset_player_input()
 	rewarded_continue.begin_run()
 	running = false
 	paused = false
@@ -338,12 +345,15 @@ func _show_adventure_briefing(index: int) -> void:
 	adventure_selection = index
 	var level: Dictionary = AdventureLevels.LEVELS[index]
 	var goals: Array = level["stars"]
+	var tip: String = level["tip"]
+	if index == 0 and swipe_enabled:
+		tip = "Swipe left or right to move one lane. Follow the gold crystals."
 	var replay := "BONUS BADGE: CLEAR WITHOUT TAKING A HIT"
 	if adventure.stars[index] > 0:
 		replay = "BEST SCORE: %d  •  %s" % [adventure.scores[index],
 			"CLEAN CLEAR EARNED" if adventure.clean_clears[index] else "CLEAN CLEAR STILL OPEN"]
 	_show_menu(str(level["name"]).to_upper(), "NEON DISTRICT  /  LEVEL %02d\n%s\n\n2 STARS: %d CRYSTALS   •   3 STARS: %d\n%s" %
-		[index + 1, level["tip"], goals[0], goals[1], replay], "START LEVEL")
+		[index + 1, tip, goals[0], goals[1], replay], "START LEVEL")
 	menu_mode = "adventure_brief"
 	mission_label.hide()
 	shop_button.hide()
@@ -358,6 +368,23 @@ func _adventure_back_pressed() -> void:
 		_open_adventure()
 	else:
 		_return_home()
+
+func _set_swipe_enabled(enabled: bool) -> void:
+	swipe_enabled = enabled
+	swipe.reset()
+	_save_profile()
+	if menu_mode == "main" and not game_over and title_label.text == "NEON RUSH":
+		subtitle_label.text = _control_instruction() + "\nDodge blocks. Chain crystals and near-misses."
+
+func _control_instruction() -> String:
+	return "SWIPE LEFT OR RIGHT TO STEP ONE LANE" if swipe_enabled else "TAP LEFT OR RIGHT TO STEP ONE LANE"
+
+func _play_controls_hint() -> String:
+	return "SWIPE LEFT / RIGHT • A / D" if swipe_enabled else "TAP LEFT / RIGHT • A / D"
+
+func _reset_player_input() -> void:
+	swipe.reset()
+	clear_cue_stamp += 1
 
 func _open_audio_settings() -> void:
 	audio_settings.play_effect("menu")
@@ -410,6 +437,7 @@ func _primary_action() -> void:
 func start_game(index: int = -1) -> void:
 	if index != -1 and not adventure.is_unlocked(index):
 		return
+	_reset_player_input()
 	rewarded_continue.begin_run()
 	adventure_index = index
 	adventure_row = 0
@@ -461,7 +489,7 @@ func start_game(index: int = -1) -> void:
 	game_over = false
 	continued = false
 	invulnerable = 0.0
-	hint.text = "TAP LEFT / RIGHT • A / D"
+	hint.text = _play_controls_hint()
 	if adventure_index >= 0:
 		hint.position = Vector2(25, 805)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -637,6 +665,7 @@ func _advance_adventure_chart(dt: float) -> void:
 
 func _clear_adventure() -> void:
 	running = false
+	swipe.reset()
 	var rating := AdventureLevels.rating(adventure_index, adventure_pickups)
 	var new_stars := adventure.record_clear(adventure_index, rating)
 	var achievements := adventure.record_result(adventure_index, score, adventure_hits == 0)
@@ -656,6 +685,20 @@ func _clear_adventure() -> void:
 		"LEVEL SELECT" if last_level else "NEXT LEVEL")
 	menu_mode = "adventure_clear"
 	_adventure_result_buttons()
+	_play_clear_cue(last_level, rating == 3)
+
+func _play_clear_cue(is_boss: bool, perfect: bool) -> void:
+	if sound_stream == null or audio_settings.tones_muted:
+		return
+	var stamp := clear_cue_stamp
+	var notes := [523.25, 659.25, 783.99]
+	if is_boss or perfect:
+		notes.append(1046.5)
+	for note in notes:
+		if closing or stamp != clear_cue_stamp or audio_settings.tones_muted:
+			return
+		_tone(note, 0.11)
+		await get_tree().create_timer(0.10).timeout
 
 func _adventure_result_buttons() -> void:
 	mission_label.hide()
@@ -785,11 +828,14 @@ func _toggle_pause() -> void:
 func _pause() -> void:
 	if not running:
 		return
+	swipe.reset()
 	paused = true
 	_show_menu("PAUSED", "TAKE YOUR TIME", "RESUME")
 
 func _resume() -> void:
+	swipe.reset()
 	paused = false
+	hint.text = _play_controls_hint()
 	hint.show()
 	overlay.visible = false
 	pause_button.visible = true
@@ -815,7 +861,24 @@ func _close_game() -> void:
 	await get_tree().create_timer(0.15).timeout
 	get_tree().quit()
 
+func _go_back(quit_from_home: bool = false) -> void:
+	if audio_settings.visible:
+		audio_settings.close_settings()
+	elif paused:
+		_resume()
+	elif running:
+		_pause()
+	elif menu_mode in ["adventure_brief", "adventure_clear", "adventure_retry"]:
+		_open_adventure()
+	elif menu_mode != "main" or game_over:
+		_return_home()
+	elif quit_from_home:
+		_close_game()
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_instance_valid(audio_settings):
+		_go_back(true)
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(audio_settings):
 		_close_game()
 		return
@@ -823,16 +886,43 @@ func _notification(what: int) -> void:
 		if running and not paused:
 			_pause()
 
+func _input(event: InputEvent) -> void:
+	# Release/cancellation can land over a UI button after a gesture began on
+	# the track. Retire the gesture even if GUI later consumes this event.
+	if event is InputEventScreenTouch and (not event.pressed or event.is_canceled()):
+		swipe.end(event.index)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_go_back()
+		get_viewport().set_input_as_handled()
+		return
 	if not running or paused:
 		return
 	if event.is_action_pressed("move_left"):
 		_step(-1)
 	elif event.is_action_pressed("move_right"):
 		_step(1)
-	elif event is InputEventScreenTouch and event.pressed:
-		_step(-1 if event.position.x < WIDTH * 0.5 else 1)
-	elif event is InputEventMouseButton and event.pressed and not DisplayServer.is_touchscreen_available():
+	elif event.device == InputEvent.DEVICE_ID_EMULATION:
+		# The physical event already drives the game. Let GUI see mouse
+		# emulation for buttons, but never count both streams for movement.
+		return
+	elif event is InputEventScreenTouch:
+		if event.is_canceled() or not event.pressed:
+			swipe.end(event.index)
+		elif pause_button.visible and pause_button.get_global_rect().has_point(event.position):
+			# On some devices this touch is followed by an emulated GUI click.
+			# Reserve the control's hit box even if GUI did not consume the raw touch.
+			return
+		elif swipe_enabled:
+			swipe.begin(event.index, event.position)
+		else:
+			_step(-1 if event.position.x < WIDTH * 0.5 else 1)
+	elif event is InputEventScreenDrag and swipe_enabled:
+		var direction := swipe.drag(event.index, event.position)
+		if direction != 0:
+			_step(direction)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_step(-1 if event.position.x < WIDTH * 0.5 else 1)
 
 func _step(direction: int) -> void:
@@ -1169,7 +1259,8 @@ func _shop_action() -> void:
 
 func _save_profile() -> void:
 	var profile := {"version": 1, "best": best, "wallet": wallet, "owned": owned_skins, "selected": selected_skin, "day": mission_day, "progress": mission_progress, "claimed": mission_claimed, "adventure_stars": adventure.stars,
-		"adventure_scores": adventure.scores, "adventure_clean_clears": adventure.clean_clears}
+		"adventure_scores": adventure.scores, "adventure_clean_clears": adventure.clean_clears,
+		"swipe_enabled": swipe_enabled}
 	var file := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(profile))
@@ -1185,6 +1276,8 @@ func _load_profile() -> void:
 	if not parsed is Dictionary:
 		return
 	var profile: Dictionary = parsed
+	var saved_input: Variant = profile.get("swipe_enabled", false)
+	swipe_enabled = saved_input is bool and saved_input
 	adventure.load_stars(profile.get("adventure_stars", []))
 	adventure.load_records(profile.get("adventure_scores", []), profile.get("adventure_clean_clears", []))
 	best = maxi(best, int(profile.get("best", 0)))

@@ -1,0 +1,151 @@
+extends SceneTree
+const GAME := preload("res://scenes/main.tscn")
+var game: Node
+var failures: Array[String] = []
+var checks: Array[Dictionary] = []
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(label: String, ok: bool) -> void:
+	checks.append({"name": label, "passed": ok})
+	print("CONTROLS %s: %s" % ["PASS" if ok else "FAIL", label])
+	if not ok:
+		failures.append(label)
+
+func _touch(index: int, point: Vector2, pressed: bool = true, cancelled: bool = false) -> void:
+	var evt := InputEventScreenTouch.new()
+	evt.index = index
+	evt.position = point
+	evt.pressed = pressed
+	evt.canceled = cancelled
+	root.push_input(evt, true)
+
+func _drag(index: int, point: Vector2) -> void:
+	var evt := InputEventScreenDrag.new()
+	evt.index = index
+	evt.position = point
+	root.push_input(evt, true)
+
+func _mouse(point: Vector2, button: MouseButton, pressed: bool = true, emulated: bool = false) -> void:
+	var evt := InputEventMouseButton.new()
+	evt.position = point
+	evt.global_position = point
+	evt.button_index = button
+	evt.pressed = pressed
+	if emulated:
+		evt.device = InputEvent.DEVICE_ID_EMULATION
+	root.push_input(evt, true)
+
+func _action(action: StringName) -> void:
+	var evt := InputEventAction.new()
+	evt.action = action
+	evt.pressed = true
+	root.push_input(evt, true)
+
+func _run() -> void:
+	var report := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--report="):
+			report = arg.substr(9)
+	if report.is_empty():
+		printerr("Missing --report")
+		quit(2)
+		return
+	game = GAME.instantiate()
+	root.add_child(game)
+	await process_frame
+	game.set_process(false)
+	_check("Existing profiles default to tap", not game.swipe_enabled and not game.audio_settings.touch_choice.button_pressed)
+	game.play_button.pressed.emit()
+	await process_frame
+	game.lane = 0
+	_touch(0, Vector2(330, 400))
+	_mouse(Vector2(330, 400), MOUSE_BUTTON_LEFT, true, true)
+	_touch(0, Vector2(330, 400), false)
+	_check("Physical touch plus emulated mouse moves only one lane", game.lane == 1)
+	_mouse(Vector2(330, 400), MOUSE_BUTTON_RIGHT)
+	_mouse(Vector2(330, 400), MOUSE_BUTTON_WHEEL_DOWN)
+	_check("Right mouse and scrolling do not move the player", game.lane == 1)
+	_mouse(Vector2(330, 400), MOUSE_BUTTON_LEFT)
+	_check("Physical desktop click still moves one lane", game.lane == 2)
+	game.lane = 0
+	var pause_center: Vector2 = game.pause_button.get_global_rect().get_center()
+	_touch(0, pause_center)
+	_check("A raw touch over Pause never moves the player", game.lane == 0)
+	_mouse(pause_center, MOUSE_BUTTON_LEFT, true, true)
+	_mouse(pause_center, MOUSE_BUTTON_LEFT, false, true)
+	_touch(0, pause_center, false)
+	_check("The emulated GUI click still activates Pause", game.paused)
+	_action("ui_cancel")
+	_check("Escape can resume gameplay", not game.paused)
+	game.lane = 2
+	_action("ui_cancel")
+	_check("Escape pauses gameplay", game.paused)
+	_touch(0, Vector2(100, 440))
+	_check("Paused touches cannot move the player", game.lane == 2)
+	_touch(0, Vector2(100, 440), false)
+	game.audio_button.pressed.emit()
+	await process_frame
+	_check("The same settings panel opens from Pause", game.audio_settings.visible and not game.overlay.visible)
+	game.audio_settings.touch_choice.button_pressed = true
+	_check("Settings switch applies swipe mode", game.swipe_enabled)
+	_action("ui_cancel")
+	_check("Back dismisses settings without unpausing", not game.audio_settings.visible and game.paused)
+	_action("ui_cancel")
+	_check("Back on Pause resumes and updates the instruction", not game.paused and "SWIPE" in game.hint.text)
+	game.lane = 0
+	_touch(0, Vector2(150, 400))
+	_drag(0, Vector2(173, 402))
+	_touch(0, Vector2(173, 402), false)
+	_check("Short swipes never fall back to taps on release", game.lane == 0)
+	_touch(0, Vector2(150, 400))
+	_touch(1, Vector2(100, 450))
+	_drag(1, Vector2(260, 450))
+	_check("Only the first active finger drives a swipe", game.lane == 0)
+	_drag(0, Vector2(230, 404))
+	_drag(0, Vector2(300, 405))
+	_check("A long horizontal swipe triggers only one lane", game.lane == 1)
+	_touch(0, Vector2(430, 45), false)
+	_touch(1, Vector2(260, 450), false)
+	_touch(0, Vector2(300, 400))
+	_drag(0, Vector2(210, 405))
+	_check("Release outside the track leaves the next swipe available", game.lane == 0)
+	_touch(0, Vector2(210, 405), false)
+	_touch(0, Vector2(150, 400))
+	_drag(0, Vector2(153, 464))
+	_drag(0, Vector2(260, 471))
+	_check("A vertical gesture never becomes a lateral step", game.lane == 0)
+	_touch(0, Vector2(260, 471), false)
+	_touch(0, Vector2(150, 400))
+	_touch(0, Vector2(165, 401), false, true)
+	_drag(0, Vector2(250, 404))
+	_check("Cancelled touches cannot produce a later swipe", game.lane == 0)
+	_touch(0, Vector2(150, 400))
+	_action("ui_cancel")
+	_action("ui_cancel")
+	_drag(0, Vector2(250, 404))
+	_check("An in-progress finger cannot step after pause and resume", game.lane == 0)
+	_action("move_right")
+	_check("Keyboard input works with swipe enabled", game.lane == 1)
+	game._return_home()
+	game._open_adventure()
+	game._show_adventure_briefing(0)
+	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check("System Back exits the level briefing to the map", game.menu_mode == "adventure_map")
+	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check("System Back exits the map to Home", game.menu_mode == "main" and game.title_label.text == "NEON RUSH")
+	var restored = GAME.instantiate()
+	root.add_child(restored)
+	await process_frame
+	restored.set_process(false)
+	_check("Swipe choice persists across reload and hints agree", restored.swipe_enabled and restored.audio_settings.touch_choice.button_pressed and "SWIPE" in restored.subtitle_label.text)
+	var f := FileAccess.open(report, FileAccess.WRITE)
+	if f == null:
+		printerr("Could not write controls report")
+		quit(2)
+		return
+	f.store_string(JSON.stringify({"test_type": "touch_controls", "runs_completed": 1, "passed": checks.size() - failures.size(),
+		"failed": failures.size(), "checks": checks, "invariant_failures": failures}, "  "))
+	f.close()
+	quit(0 if failures.is_empty() else 1)

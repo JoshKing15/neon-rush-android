@@ -31,6 +31,9 @@ func _run() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await _capture("01_main_menu")
+	game.audio_button.pressed.emit()
+	await _capture("07_settings")
+	game.audio_settings.close_settings()
 	game.adventure_button.pressed.emit()
 	await _capture("02_level_select")
 	game.adventure_slots[0].pressed.emit()
@@ -48,4 +51,4 @@ func _run() -> void:
 	game.adventure_pickups = 42
 	game._clear_adventure()
 	await _capture("06_warden_down")
-	quit(0 if count == 6 else 1)
+	quit(0 if count == 7 else 1)

@@ -1,6 +1,12 @@
 # Neon District playtest
 
 Open this Godot 4.4.1 project and press **F5**. Choose **Adventure / Neon District**.
+Tap either side of the track by default. In **Settings / Audio & Touch**, enable
+**Swipe instead of tapping** for horizontal, one-lane swipes on a touchscreen.
+The choice is saved; keyboard and physical mouse controls are unchanged.
+Esc or Android Back pauses a run or backs out of the current menu. Use the
+Pause button to return to the level map. Level clears play a short rising cue
+when arcade tones are on.
 Levels clear when the last row passes the player. Crystals award up to three
 stars and open the next level. Level select lets you replay a stage. Replays
 can earn a bonus for a newly earned star, not a star already recorded. Each
@@ -26,6 +32,7 @@ Endless** continues to use the original random generation and high score.
 ```sh
 python3 tools/run_autoplay.py --godot /path/to/godot --suite adventure
 python3 tools/run_autoplay.py --godot /path/to/godot --suite rewards
+python3 tools/run_autoplay.py --godot /path/to/godot --suite controls
 python3 tools/run_autoplay.py --godot /path/to/godot --suite features
 python3 tools/run_autoplay.py --godot /path/to/godot --runs 100 --seconds 60
 ```
@@ -49,6 +56,8 @@ test commands above already isolate their data.
 
 - Play **First Light** cold. Can a new player move one lane with a thumb on
   either side, read the next opening and restart without searching for controls?
+  Compare tap and swipe on a real screen. Try a short swipe, a long swipe,
+  vertical drags, touching Pause, and leaving and returning mid-gesture.
 - In **Moving Shadows** and **Laser Avenue**, check mover landing cues and the
   difference between an active lane and a safe one at normal screen brightness.
 - Try **Prism Warden**. Check that each wave reads differently, and that its
@@ -65,7 +74,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 2 uses Android target SDK 35 and does not request internet access.
+- Preview 3 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

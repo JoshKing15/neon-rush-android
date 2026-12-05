@@ -18,7 +18,7 @@ WARN_RE = re.compile(r"(?im)^\s*(?:WARNING:|WARN:|.*\bWARNING\b.*)")
 def main():
     p = argparse.ArgumentParser(description="Neon Rush isolated Godot auto-play and console reporter")
     p.add_argument("--godot", default=None, help="Godot executable (default: search PATH)")
-    p.add_argument("--suite", choices=("autoplay", "features", "adventure", "rewards"), default="autoplay")
+    p.add_argument("--suite", choices=("autoplay", "features", "adventure", "rewards", "controls"), default="autoplay")
     p.add_argument("--seed", type=int, default=124891)
     p.add_argument("--runs", type=int, default=100)
     p.add_argument("--seconds", type=float, default=45.0, help="Simulated seconds per run")
@@ -64,6 +64,7 @@ def main():
             "features": "res://tests/features_v04.gd",
             "adventure": "res://tests/adventure_world1.gd",
             "rewards": "res://tests/rewarded_continue.gd",
+            "controls": "res://tests/touch_controls.gd",
         }
         expected_runs = args.runs if args.suite == "autoplay" else 1
         cmd = [str(godot), "--headless", "--audio-driver", "Dummy", "--path", str(project), "--quit-after", "24000" if args.suite == "autoplay" else "1200", "--script", scripts[args.suite],

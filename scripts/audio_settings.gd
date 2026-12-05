@@ -3,6 +3,9 @@ extends PanelContainer
 
 signal closed
 signal tones_mute_changed(muted: bool)
+signal touch_style_changed(swipes: bool)
+var content: VBoxContainer
+var touch_choice: CheckButton
 
 const PREFS := "user://neon_rush_audio.cfg"
 const MUSIC_ROOT := "res://assets/audio/music/"
@@ -101,10 +104,11 @@ func _build_panel() -> void:
 	frame.set_content_margin_all(22)
 	add_theme_stylebox_override("panel", frame)
 	var stack := VBoxContainer.new()
+	content = stack
 	stack.add_theme_constant_override("separation", 12)
 	add_child(stack)
 	var heading := Label.new()
-	heading.text = "AUDIO SETTINGS"
+	heading.text = "SETTINGS"
 	heading.add_theme_font_size_override("font_size", 30)
 	heading.add_theme_color_override("font_color", Color("73f8ff"))
 	stack.add_child(heading)
@@ -133,6 +137,15 @@ func _build_panel() -> void:
 	back.custom_minimum_size.y = 48
 	stack.add_child(back)
 	back.pressed.connect(close_settings)
+
+func add_touch_choice(enabled: bool) -> void:
+	touch_choice = CheckButton.new()
+	touch_choice.text = "Swipe instead of tapping"
+	touch_choice.button_pressed = enabled
+	touch_choice.custom_minimum_size.y = 44
+	content.add_child(touch_choice)
+	content.move_child(touch_choice, 1)
+	touch_choice.toggled.connect(func(value: bool) -> void: touch_style_changed.emit(value))
 
 func _add_toggle(stack: VBoxContainer, label: String, channel: String, pressed: bool) -> CheckButton:
 	var toggle := CheckButton.new()
