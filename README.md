@@ -19,9 +19,19 @@ Three-lane portrait arcade game for Android, developed in Godot 4. Dodge neon ob
 4. Follow `docs/V04_TESTING.md` to verify power-ups, shop, daily rewards and persistence.
 5. Report compile/runtime errors before adding World Adventure.
 
+## World Adventure preview
+
+The Neon District preview adds ten levels, distinct hazard cues, the
+three-wave Prism Warden finale, and persistent star ratings. Select
+**Adventure / Neon District** from the menu or choose **Play Endless** for the
+original run. See [World 1 playtest](docs/WORLD_1_PLAYTEST.md) for the test
+commands and what still needs a real Android playtest.
+
 ## Approved direction
 **v0.5 = World Adventure vertical slice:** ten playable Neon District levels, a level map, moving blocks, telegraphed laser gates, three-star progression, Prism Warden boss and safe persistence, while keeping Endless Mode working. Long-term vision: ten worlds / 100 levels.
 
-**Android export and AdMob are deferred to later milestones.** No ads are currently integrated and no revenue can be earned from this source version.
+**Android export and AdMob are deferred to later milestones.** There is a tested rewarded-continue interface for a future Android provider,
+but no advertising SDK or ad units are connected. This source version does
+not serve ads or earn revenue.
 
 See `docs/ROADMAP.md` for the approved 60-day planning baseline and project review rules.

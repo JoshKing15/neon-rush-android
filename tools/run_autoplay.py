@@ -18,7 +18,7 @@ WARN_RE = re.compile(r"(?im)^\s*(?:WARNING:|WARN:|.*\bWARNING\b.*)")
 def main():
     p = argparse.ArgumentParser(description="Neon Rush isolated Godot auto-play and console reporter")
     p.add_argument("--godot", default=None, help="Godot executable (default: search PATH)")
-    p.add_argument("--suite", choices=("autoplay", "features"), default="autoplay")
+    p.add_argument("--suite", choices=("autoplay", "features", "adventure", "rewards"), default="autoplay")
     p.add_argument("--seed", type=int, default=124891)
     p.add_argument("--runs", type=int, default=100)
     p.add_argument("--seconds", type=float, default=45.0, help="Simulated seconds per run")
@@ -59,7 +59,14 @@ def main():
             directory = tmp_path / name
             directory.mkdir()
             env[name] = str(directory)
-        cmd = [str(godot), "--headless", "--audio-driver", "Dummy", "--path", str(project), "--quit-after", "1200" if args.suite == "features" else "24000", "--script", ("res://tests/features_v04.gd" if args.suite == "features" else "res://tests/autoplay.gd"),
+        scripts = {
+            "autoplay": "res://tests/autoplay.gd",
+            "features": "res://tests/features_v04.gd",
+            "adventure": "res://tests/adventure_world1.gd",
+            "rewards": "res://tests/rewarded_continue.gd",
+        }
+        expected_runs = args.runs if args.suite == "autoplay" else 1
+        cmd = [str(godot), "--headless", "--audio-driver", "Dummy", "--path", str(project), "--quit-after", "24000" if args.suite == "autoplay" else "1200", "--script", scripts[args.suite],
                "--", f"--seed={args.seed}", f"--runs={args.runs}", f"--seconds={args.seconds}", f"--report={report_path}"]
         timed_out = False
         output_text = ""
@@ -96,7 +103,7 @@ def main():
             game_report = json.loads(report_path.read_text(encoding="utf-8"))
         except (ValueError, OSError) as exc:
             errors.append(f"Invalid gameplay report: {exc}")
-    if game_report is not None and game_report.get("runs_completed") != (1 if args.suite == "features" else args.runs):
+    if game_report is not None and game_report.get("runs_completed") != expected_runs:
         errors.append("Incomplete test report")
     passed = exit_code == 0 and not errors and game_report is not None and not game_report.get("invariant_failures")
     commit_sha = os.environ.get("GITHUB_SHA", "unknown-local")
@@ -108,7 +115,7 @@ def main():
         "godot_exit_code": exit_code,
         "timed_out": timed_out,
         "suite": args.suite,
-        "runs_requested": 1 if args.suite == "features" else args.runs,
+        "runs_requested": expected_runs,
         "runs_completed": game_report.get("runs_completed", 0) if game_report else 0,
         "console_error_count": len(errors),
         "console_warning_count": len(warnings),

@@ -1,0 +1,51 @@
+extends SceneTree
+## Rendered (not headless) capture of new gameplay checkpoints.
+const GAME := preload("res://scenes/main.tscn")
+var game: Node
+var folder := ""
+var count := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _capture(label: String) -> void:
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var texture := root.get_texture()
+	var image := texture.get_image()
+	if image != null and not image.is_empty() and image.save_png(folder.path_join(label + ".png")) == OK:
+		count += 1
+		print("CAPTURED " + label)
+	else:
+		printerr("Could not capture " + label)
+
+func _run() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--output="):
+			folder = arg.substr(9)
+	if folder.is_empty() or DirAccess.make_dir_recursive_absolute(folder) != OK:
+		printerr("A writable --output=PATH is required")
+		quit(2)
+		return
+	game = GAME.instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	await _capture("01_main_menu")
+	game.adventure_button.pressed.emit()
+	await _capture("02_level_select")
+	game.adventure_slots[0].pressed.emit()
+	await _capture("03_first_light_briefing")
+	game.play_button.pressed.emit()
+	for i in range(45):
+		game._process(0.05)
+	await _capture("04_first_light")
+	for i in range(9):
+		game.adventure.record_clear(i, 2)
+	game.start_game(9)
+	for i in range(40):
+		game._process(0.05)
+	await _capture("05_prism_warden")
+	game.adventure_pickups = 42
+	game._clear_adventure()
+	await _capture("06_warden_down")
+	quit(0 if count == 6 else 1)

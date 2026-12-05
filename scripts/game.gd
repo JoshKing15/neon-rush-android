@@ -98,7 +98,33 @@ var title_label: Label
 var subtitle_label: Label
 var play_button: Button
 var reward_button: Button
+var rewarded_continue := preload("res://scripts/rewarded_continue.gd").new()
 var pause_button: Button
+const AdventureLevels := preload("res://scripts/adventure_levels.gd")
+const AdventureProgress := preload("res://scripts/adventure_progress.gd")
+const STAR_GEM_BONUS := 3
+const LASER_COLOR := Color("f368ff")
+const MOVER_COLOR := Color("ff9a56")
+const MOVER_SETTLED_Y := 350.0
+const DISTRICT_PALETTES := [
+	Color("38eaff"), Color("ffd471"), Color("af8bff"), Color("66efdf"), Color("ff9a56"),
+	Color("ef78ff"), Color("ac9cff"), Color("79f2ad"), Color("9ac2ff"), Color("ff679a"),
+]
+const DISTRICT_SKYLINE := [42.0, 74.0, 31.0, 62.0, 91.0, 52.0, 66.0, 36.0, 83.0]
+var adventure := AdventureProgress.new()
+var adventure_index := -1
+var adventure_selection := 0
+var adventure_chart: Array[Dictionary] = []
+var adventure_row := 0
+var adventure_pickups := 0
+var adventure_rows_cleared := 0
+var adventure_section := ""
+var adventure_cue_until := 0.0
+var adventure_track: Array[float] = []
+var adventure_button: Button
+var adventure_back: Button
+var adventure_grid: GridContainer
+var adventure_slots: Array[Button] = []
 
 func _ready() -> void:
 	_configure_window_close.call_deferred()
@@ -109,7 +135,7 @@ func _ready() -> void:
 	_build_ui()
 	_setup_audio()
 	audio_settings.play_level(1)
-	_show_menu("NEON RUSH", "TAP LEFT OR RIGHT TO STEP ONE LANE\nDodge blocks. Chain crystals and near-misses.", "PLAY")
+	_return_home()
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -134,6 +160,9 @@ func _build_ui() -> void:
 
 	hint = Label.new()
 	hint.position = Vector2(20, 108)
+	hint.size.x = 430
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", GOLD)
 	layer.add_child(hint)
@@ -186,9 +215,13 @@ func _build_ui() -> void:
 	play_button.pressed.connect(_primary_action)
 	stack.add_child(play_button)
 	reward_button = Button.new()
-	reward_button.text = "REWARDED CONTINUE — NOT ENABLED"
+	reward_button.text = "WATCH AN AD  •  CONTINUE"
 	reward_button.disabled = true
 	reward_button.visible = false
+	reward_button.custom_minimum_size.y = 48
+	reward_button.pressed.connect(rewarded_continue.request)
+	rewarded_continue.availability_changed.connect(_refresh_reward_button)
+	rewarded_continue.continue_earned.connect(_grant_rewarded_continue)
 	stack.add_child(reward_button)
 	mission_label = Label.new()
 	mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -220,11 +253,103 @@ func _build_ui() -> void:
 		audio_button.add_theme_stylebox_override(state, shop_button.get_theme_stylebox(state))
 	audio_button.pressed.connect(_open_audio_settings)
 	stack.add_child(audio_button)
+	adventure_button = _secondary_button("ADVENTURE  /  NEON DISTRICT")
+	adventure_button.pressed.connect(_open_adventure)
+	stack.add_child(adventure_button)
+	adventure_back = _secondary_button("BACK")
+	adventure_back.pressed.connect(_adventure_back_pressed)
+	stack.add_child(adventure_back)
+	adventure_grid = GridContainer.new()
+	adventure_grid.columns = 2
+	adventure_grid.add_theme_constant_override("h_separation", 10)
+	adventure_grid.add_theme_constant_override("v_separation", 7)
+	stack.add_child(adventure_grid)
+	for i in range(AdventureLevels.LEVELS.size()):
+		var slot := _secondary_button("")
+		slot.custom_minimum_size.y = 48
+		slot.add_theme_font_size_override("font_size", 16)
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.pressed.connect(_show_adventure_briefing.bind(i))
+		adventure_grid.add_child(slot)
+		adventure_slots.append(slot)
+	stack.move_child(adventure_grid, play_button.get_index())
+	stack.move_child(adventure_button, play_button.get_index() + 1)
 	audio_settings = AudioSettings.new()
 	layer.add_child(audio_settings)
 	audio_settings.theme = overlay.theme
-	audio_settings.closed.connect(func() -> void: overlay.show())
+	audio_settings.closed.connect(func() -> void: overlay.show(); _refresh_reward_button())
 	_refresh_hud()
+
+func _secondary_button(label: String) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.custom_minimum_size.y = 48
+	button.add_theme_font_size_override("font_size", 18)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		button.add_theme_stylebox_override(state, shop_button.get_theme_stylebox(state))
+	return button
+
+func _return_home() -> void:
+	rewarded_continue.begin_run()
+	running = false
+	paused = false
+	game_over = false
+	adventure_index = -1
+	objects.clear()
+	audio_settings.play_level(1)
+	_show_menu("NEON RUSH", "TAP LEFT OR RIGHT TO STEP ONE LANE\nDodge blocks. Chain crystals and near-misses.", "PLAY ENDLESS")
+	_refresh_hud()
+	queue_redraw()
+
+func _open_adventure() -> void:
+	if running and not paused:
+		return
+	rewarded_continue.begin_run()
+	running = false
+	paused = false
+	game_over = false
+	adventure_index = -1
+	objects.clear()
+	audio_settings.play_level(1)
+	_show_menu("NEON DISTRICT", "Pick a level. Clear it to unlock the next.\nCollect crystals to earn up to 3 stars.", "MAIN MENU")
+	menu_mode = "adventure_map"
+	shop_button.hide()
+	audio_button.hide()
+	mission_label.hide()
+	adventure_button.hide()
+	adventure_grid.show()
+	hud.hide()
+	hint.hide()
+	for i in range(adventure_slots.size()):
+		var slot := adventure_slots[i]
+		var name: String = AdventureLevels.LEVELS[i]["name"]
+		slot.disabled = not adventure.is_unlocked(i)
+		slot.text = "%02d  %s\n%s" % [i + 1, name, "LOCKED" if slot.disabled else "%d / 3 stars" % adventure.stars[i]]
+	_refresh_hud()
+	queue_redraw()
+
+func _show_adventure_briefing(index: int) -> void:
+	if not adventure.is_unlocked(index):
+		return
+	adventure_selection = index
+	var level: Dictionary = AdventureLevels.LEVELS[index]
+	var goals: Array = level["stars"]
+	_show_menu(str(level["name"]).to_upper(), "NEON DISTRICT  /  LEVEL %02d\n%s\n\n2 STARS: %d CRYSTALS   •   3 STARS: %d" %
+		[index + 1, level["tip"], goals[0], goals[1]], "START LEVEL")
+	menu_mode = "adventure_brief"
+	mission_label.hide()
+	shop_button.hide()
+	adventure_button.hide()
+	audio_button.hide()
+	hud.hide()
+	hint.hide()
+	adventure_back.show()
+
+func _adventure_back_pressed() -> void:
+	if adventure_index >= 0 or menu_mode == "adventure_brief":
+		_open_adventure()
+	else:
+		_return_home()
 
 func _open_audio_settings() -> void:
 	audio_settings.play_effect("menu")
@@ -233,6 +358,15 @@ func _open_audio_settings() -> void:
 
 func _show_menu(heading: String, message: String, action: String) -> void:
 	menu_mode = "pause" if paused else "main"
+	adventure_grid.hide()
+	hud.show()
+	hint.hide()
+	adventure_back.visible = paused and adventure_index >= 0
+	adventure_back.text = "LEVEL SELECT"
+	adventure_button.visible = not paused
+	adventure_button.text = "ADVENTURE  /  NEON DISTRICT"
+	play_button.disabled = false
+	mission_label.show()
 	title_label.text = heading
 	subtitle_label.text = message
 	mission_label.text = _mission_summary()
@@ -250,11 +384,41 @@ func _primary_action() -> void:
 		_shop_action()
 	elif paused:
 		_resume()
+	elif menu_mode == "adventure_map":
+		_return_home()
+	elif menu_mode == "adventure_brief":
+		start_game(adventure_selection)
+	elif menu_mode == "adventure_clear":
+		var next := adventure_index + 1
+		if next < AdventureLevels.LEVELS.size():
+			_show_adventure_briefing(next)
+		else:
+			_open_adventure()
+	elif menu_mode == "adventure_retry":
+		start_game(adventure_index)
 	else:
 		start_game()
 
-func start_game() -> void:
-	audio_settings.play_level(1)
+func start_game(index: int = -1) -> void:
+	if index != -1 and not adventure.is_unlocked(index):
+		return
+	rewarded_continue.begin_run()
+	adventure_index = index
+	adventure_row = 0
+	adventure_rows_cleared = 0
+	adventure_pickups = 0
+	adventure_track.clear()
+	adventure_chart.clear()
+	adventure_section = ""
+	adventure_cue_until = 0.0
+	if index < 0:
+		audio_settings.play_level(1)
+	else:
+		adventure_chart = AdventureLevels.chart(index)
+		if index == AdventureLevels.LEVELS.size() - 1:
+			audio_settings.play_boss(1)
+		else:
+			audio_settings.play_level(index + 1)
 	lane = 1
 	last_collision.clear()
 	play_button.disabled = false
@@ -289,6 +453,14 @@ func start_game() -> void:
 	continued = false
 	invulnerable = 0.0
 	hint.text = "TAP LEFT / RIGHT • A / D"
+	if adventure_index >= 0:
+		hint.position = Vector2(25, 805)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		hint.position = Vector2(20, 108)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hint.show()
+	hud.show()
 	overlay.visible = false
 	pause_button.visible = true
 	_refresh_hud()
@@ -324,17 +496,20 @@ func _process(delta: float) -> void:
 		score += gained
 		score_fraction -= float(gained)
 
-	# Speed rises with time; later tiers introduce more difficult patterns.
-	speed = minf(680.0, 270.0 + elapsed * 7.0)
-	spawn_clock -= dt
-	if spawn_clock <= 0.0:
-		_spawn_row()
-		# Maintain a fixed spatial gap so high speeds do not make patterns impossible.
-		spawn_clock = ROW_GAP / speed
-	powerup_clock -= dt
-	if powerup_clock <= 0.0:
-		_spawn_powerup()
-		powerup_clock = rng.randf_range(13.0, 19.0)
+	if adventure_index < 0:
+		# Keep Endless generation and its RNG sequence unchanged.
+		speed = minf(680.0, 270.0 + elapsed * 7.0)
+		spawn_clock -= dt
+		if spawn_clock <= 0.0:
+			_spawn_row()
+			spawn_clock = ROW_GAP / speed
+		powerup_clock -= dt
+		if powerup_clock <= 0.0:
+			_spawn_powerup()
+			powerup_clock = rng.randf_range(13.0, 19.0)
+	else:
+		speed = AdventureLevels.LEVELS[adventure_index]["speed"]
+		_advance_adventure_chart(dt)
 
 	for i in range(objects.size() - 1, -1, -1):
 		var obj: Dictionary = objects[i]
@@ -344,11 +519,12 @@ func _process(delta: float) -> void:
 		var crosses := previous_y <= PLAYER_Y + HIT_Y and next_y >= PLAYER_Y - HIT_Y
 		var dx := absf(player_x - LANES[int(obj["lane"])])
 		var collision := _swept_hit(previous_x, player_x, previous_y, next_y, LANES[int(obj["lane"])])
-		if collision and obj["kind"] == "block" and phase_time > 0.0:
+		var hazard: bool = obj["kind"] in ["block", "mover", "laser"]
+		if collision and hazard and phase_time > 0.0:
 			_burst(Vector2(player_x, PLAYER_Y), PHASE_COLOR, 10)
 			objects.remove_at(i)
 			continue
-		if collision and obj["kind"] == "block" and invulnerable <= 0.0:
+		if collision and hazard and invulnerable <= 0.0:
 			if shield_charges > 0:
 				shield_charges -= 1
 				invulnerable = 1.0
@@ -357,7 +533,7 @@ func _process(delta: float) -> void:
 				objects.remove_at(i)
 				continue
 			objects[i] = obj
-			last_collision = {"kind": "block", "lane": int(obj["lane"]), "obstacle_y": next_y, "player_x": player_x, "previous_x": previous_x, "target_lane": lane, "speed": speed, "elapsed": elapsed}
+			last_collision = {"kind": obj["kind"], "lane": int(obj["lane"]), "obstacle_y": next_y, "player_x": player_x, "previous_x": previous_x, "target_lane": lane, "speed": speed, "elapsed": elapsed}
 			_end_game()
 			break
 		if crosses and obj["kind"] in POWERUPS and dx <= HIT_X:
@@ -384,6 +560,8 @@ func _process(delta: float) -> void:
 		if crosses and obj["kind"] == "crystal" and (dx <= HIT_X or (magnet_time > 0.0 and dx <= 145.0)):
 			var gems := 2 if gem_rush_time > 0.0 else 1
 			crystals += gems
+			if adventure_index >= 0:
+				adventure_pickups += 1
 			wallet += gems
 			_advance_mission(0, 1)
 			_save_profile()
@@ -399,7 +577,7 @@ func _process(delta: float) -> void:
 			_combo_cue(660.0, 0.08)
 			objects.remove_at(i)
 			continue
-		if previous_y <= PLAYER_Y and next_y > PLAYER_Y and obj["kind"] == "block" and not bool(obj.get("near", false)):
+		if previous_y <= PLAYER_Y and next_y > PLAYER_Y and hazard and not bool(obj.get("near", false)):
 			if dx > HIT_X and dx <= NEAR_X:
 				obj["near"] = true
 				_advance_mission(2, 1)
@@ -415,8 +593,61 @@ func _process(delta: float) -> void:
 		else:
 			objects[i] = obj
 
+	if running and adventure_index >= 0 and adventure_rows_cleared == adventure_chart.size():
+		_clear_adventure()
 	_refresh_hud()
 	queue_redraw()
+
+func _advance_adventure_chart(dt: float) -> void:
+	for i in range(adventure_track.size() - 1, -1, -1):
+		adventure_track[i] += speed * dt
+		if adventure_track[i] >= AdventureLevels.LAST_ROW_CLEAR_Y:
+			adventure_track.remove_at(i)
+			adventure_rows_cleared += 1
+	spawn_clock -= dt
+	if spawn_clock > 0.0 or adventure_row >= adventure_chart.size():
+		return
+	var row: Dictionary = adventure_chart[adventure_row]
+	adventure_row += 1
+	spawn_clock += AdventureLevels.gap_seconds(adventure_index)
+	adventure_track.append(-55.0 + speed * dt)
+	var cue: String = row["cue"]
+	if not cue.is_empty():
+		adventure_section = cue
+		adventure_cue_until = elapsed + 1.5
+		_feedback(cue.to_upper())
+		audio_settings.play_effect("pickup")
+	var cells: String = row["cells"]
+	for n in range(3):
+		var marker := cells.substr(n, 1)
+		var kind: String = {"X": "block", "M": "mover", "L": "laser", "C": "crystal", "S": "shield", "G": "magnet"}.get(marker, "")
+		if not kind.is_empty():
+			objects.append({"lane": n, "y": -55.0, "kind": kind, "near": false, "route": marker == "C", "row": adventure_row})
+
+func _clear_adventure() -> void:
+	running = false
+	var rating := AdventureLevels.rating(adventure_index, adventure_pickups)
+	var new_stars := adventure.record_clear(adventure_index, rating)
+	var bonus := new_stars * STAR_GEM_BONUS
+	wallet += bonus
+	_save_profile()
+	var last_level := adventure_index == AdventureLevels.LEVELS.size() - 1
+	var level_name: String = AdventureLevels.LEVELS[adventure_index]["name"]
+	var thresholds: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
+	var improvement := "PERFECT CLEAR" if rating == 3 else "NEXT STAR AT %d CRYSTALS" % int(thresholds[rating - 1])
+	_show_menu("WARDEN DOWN!" if last_level else "LEVEL CLEAR",
+		"%s  •  %d / 3 STARS\n%d CRYSTALS  •  +%d STAR BONUS\n%s" %
+		[level_name.to_upper(), rating, adventure_pickups, bonus, improvement],
+		"LEVEL SELECT" if last_level else "NEXT LEVEL")
+	menu_mode = "adventure_clear"
+	_adventure_result_buttons()
+
+func _adventure_result_buttons() -> void:
+	mission_label.hide()
+	shop_button.hide()
+	adventure_button.hide()
+	adventure_back.visible = play_button.text != "LEVEL SELECT"
+	adventure_back.text = "LEVEL SELECT"
 
 func _swept_hit(x0: float, x1: float, y0: float, y1: float, block_x: float) -> bool:
 	if y1 < PLAYER_Y - HIT_Y or y0 > PLAYER_Y + HIT_Y:
@@ -495,6 +726,14 @@ func _end_game() -> void:
 	_burst(Vector2(player_x, PLAYER_Y), PINK, 25)
 	audio_settings.play_effect("impact")
 	_tone(150.0, 0.18)
+	if adventure_index >= 0:
+		_save_profile()
+		_show_menu("RUN ENDED", "%s\n%d%% COMPLETE  •  %d CRYSTALS" %
+			[AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
+			roundi(100.0 * adventure_rows_cleared / adventure_chart.size()), adventure_pickups], "RETRY LEVEL")
+		menu_mode = "adventure_retry"
+		_adventure_result_buttons()
+		return
 	var previous_best := best
 	var comparison := "%d POINTS TO TIE BEST" % (best - score)
 	if score > previous_best:
@@ -506,10 +745,16 @@ func _end_game() -> void:
 	_save_profile()
 	_show_menu("GAME OVER", "SCORE %d   BEST %d\n%s\nRUN CRYSTALS %d  BANK %d" %
 		[score, best, comparison, crystals, wallet], "RETRY")
+	rewarded_continue.set_eligible(not continued)
 	play_button.disabled = false
 
 func _refresh_hud() -> void:
 	var value := "SCORE  %06d     BEST  %06d\nGEMS  %d    BANK  %d    COMBO  x%d\nSHIELD  %d     MAGNET  %.0fs" % [score, best, crystals, wallet, mini(combo, 5), shield_charges, magnet_time]
+	if adventure_index >= 0:
+		var thresholds: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
+		value = "LEVEL %02d  •  %s\nCRYSTALS %d  /  ★★ %d  /  ★★★ %d\nSHIELD %d     MAGNET %.0fs" % [
+			adventure_index + 1, AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
+			adventure_pickups, thresholds[0], thresholds[1], shield_charges, magnet_time]
 	if overdrive_time > 0.0:
 		value += "  |  2X %.0fs" % ceilf(overdrive_time)
 	if hud != null and value != last_hud:
@@ -530,6 +775,7 @@ func _pause() -> void:
 
 func _resume() -> void:
 	paused = false
+	hint.show()
 	overlay.visible = false
 	pause_button.visible = true
 
@@ -660,13 +906,20 @@ func _animate_fx(delta: float) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(WIDTH, HEIGHT)), Color("08091c"))
+	var district_tint := CYAN
+	if adventure_index >= 0:
+		district_tint = DISTRICT_PALETTES[adventure_index]
+		_draw_district_edges(district_tint)
 	for i in range(3):
 		var x: float = LANES[i]
 		var asphalt := Color("15203a") if i == lane else Color("10152c")
 		draw_rect(Rect2(x - 65, 112, 130, HEIGHT - 112), asphalt)
 		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color("263b57"), 1.0)
 	for x in [45.0, 175.0, 305.0, 435.0]:
-		var rail := Color("a17cff") if x == 45.0 or x == 435.0 else Color("586284")
+		var outer: bool = x == 45.0 or x == 435.0
+		var rail := Color("a17cff") if outer else Color("586284")
+		if adventure_index >= 0 and outer:
+			rail = district_tint
 		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color(rail, 0.15), 8.0)
 		draw_line(Vector2(x, 112), Vector2(x, HEIGHT), Color(rail, 0.75), 1.0)
 	var offset := fposmod(elapsed * speed * 0.28, 72.0)
@@ -677,6 +930,8 @@ func _draw() -> void:
 			for x in [32.0, 448.0]:
 				draw_line(Vector2(x, yy), Vector2(x, yy + 12), Color("7362bd"), 2.0)
 	draw_line(Vector2(46, PLAYER_Y), Vector2(434, PLAYER_Y), Color(CYAN, 0.18), 2.0)
+	if running and adventure_index >= 0:
+		_draw_adventure_status(district_tint)
 	for fx in trails:
 		var alpha := float(fx["life"]) / 0.22
 		var intensity := float(mini(combo, 5)) / 5.0
@@ -733,6 +988,32 @@ func _draw() -> void:
 			draw_circle(p, 23.0, Color(tint.r, tint.g, tint.b, 0.18))
 			draw_arc(p, 17.0, 0.0, TAU, 24, tint, 4.0)
 			draw_line(p + Vector2(-8, 0), p + Vector2(8, 0), tint, 3.0)
+		elif obj["kind"] == "laser":
+			var warn := p.y < PLAYER_Y - 135.0
+			var beam := LASER_COLOR if not warn else Color("c85bd1")
+			var rect := Rect2(p - Vector2(45, 26), Vector2(90, 52))
+			draw_rect(rect, Color(beam, 0.2 if warn else 0.45))
+			draw_rect(rect, beam, false, 2.0)
+			for x in [p.x - 26.0, p.x, p.x + 26.0]:
+				draw_line(Vector2(x - 8.0, p.y + 12), Vector2(x + 8.0, p.y - 12),
+					Color(beam, 0.7 if warn else 1.0), 3.0, true)
+		elif obj["kind"] == "mover":
+			var target: int = obj["lane"]
+			var from := int(obj["row"]) % 2 if target == 1 else 1
+			if target == 1 and from == 1:
+				from = 2
+			var progress := smoothstep(95.0, MOVER_SETTLED_Y, p.y)
+			var moving := Vector2(lerpf(LANES[from], p.x, progress), p.y)
+			if progress < 1.0:
+				draw_rect(Rect2(p - Vector2(36, 26), Vector2(72, 52)), Color(MOVER_COLOR, 0.55), false, 2.0)
+				draw_line(moving, p, Color(MOVER_COLOR, 0.45), 2.0, true)
+			draw_rect(Rect2(moving - Vector2(34, 22), Vector2(68, 44)), Color("482734"))
+			draw_rect(Rect2(moving - Vector2(34, 22), Vector2(68, 44)), MOVER_COLOR, false, 3.0)
+			var direction := 1.0 if target > from else -1.0
+			for offset_x in [-13.0, 5.0]:
+				var q := moving + Vector2(offset_x, 0.0)
+				draw_polyline(PackedVector2Array([q + Vector2(-6 * direction, -9), q + Vector2(4 * direction, 0), q + Vector2(-6 * direction, 9)]),
+					MOVER_COLOR, 2.0, true)
 		elif obj["kind"] == "block":
 			var hazard := PackedVector2Array([p + Vector2(-24, -26), p + Vector2(24, -26),
 				p + Vector2(33, -17), p + Vector2(33, 17), p + Vector2(24, 26),
@@ -766,6 +1047,48 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(100, 169), combo_banner,
 			HORIZONTAL_ALIGNMENT_CENTER, 280, 18, Color(CYAN, opacity))
 
+func _draw_district_edges(tint: Color) -> void:
+	# Decorative side walls stay outside the playable lanes and touch zones.
+	for j in range(11):
+		var y := 128.0 + j * 69.0 + fposmod(pulse * speed * 0.35, 69.0)
+		var block_height: float = DISTRICT_SKYLINE[(j + 3 * adventure_index) % DISTRICT_SKYLINE.size()]
+		for x in [4.0, 446.0]:
+			draw_rect(Rect2(x, y, 30.0, block_height * 0.58), Color("131931").lerp(tint, 0.14))
+			draw_line(Vector2(x + 3, y), Vector2(x + 27, y), Color(tint, 0.46), 2.0)
+			for window in range(3):
+				draw_rect(Rect2(x + 5 + 7 * window, y + 7, 3, 7), Color(tint, 0.24))
+
+func _draw_adventure_status(tint: Color) -> void:
+	var progress := float(adventure_rows_cleared) / float(adventure_chart.size())
+	draw_rect(Rect2(60, 771, 360, 22), Color("10152d"))
+	draw_rect(Rect2(60, 771, 360 * progress, 22), Color(tint, 0.24))
+	draw_rect(Rect2(60, 771, 360, 22), Color(tint, 0.65), false, 1.0)
+	var caption := adventure_section if not adventure_section.is_empty() else "GET READY"
+	draw_string(ThemeDB.fallback_font, Vector2(60, 788), "%s   %d%%" % [caption, roundi(100 * progress)],
+		HORIZONTAL_ALIGNMENT_CENTER, 360, 13, Color("e1fcff"))
+	if adventure_row == adventure_chart.size() and not adventure_track.is_empty():
+		var last_y: float = adventure_track.back() - 52.0
+		if last_y > 185.0:
+			for tile in range(26):
+				if tile % 2 == 0:
+					draw_rect(Rect2(45 + tile * 15, last_y, 15, 5), Color(tint, 0.66))
+				else:
+					draw_rect(Rect2(45 + tile * 15, last_y + 5, 15, 5), Color(tint, 0.66))
+	if adventure_index != AdventureLevels.LEVELS.size() - 1:
+		return
+	# The Warden overheats one ring at the end of each wave. Its icon is
+	# kept above the road; it never conceals the patterns players must read.
+	var center := Vector2(240, 183)
+	var hot := maxf(0.0, adventure_cue_until - elapsed) / 1.5
+	draw_circle(center, 19.0 + hot * 6.0, Color(tint, 0.18 + hot * 0.2))
+	draw_colored_polygon(PackedVector2Array([center + Vector2(0, -15), center + Vector2(15, 0),
+		center + Vector2(0, 15), center + Vector2(-15, 0)]), tint)
+	draw_circle(center, 6.0, Color("241128"))
+	var phases_left := 1 if adventure_section.contains("3/3") else (2 if adventure_section.contains("2/3") else 3)
+	for i in range(3):
+		var ring_color := tint if i < phases_left else Color("3a263e")
+		draw_line(center + Vector2(-35 + i * 26, 25), center + Vector2(-17 + i * 26, 25), ring_color, 3.0)
+
 func _check_daily_reset() -> void:
 	var today := Time.get_date_string_from_system(false)
 	if mission_day != today:
@@ -793,6 +1116,9 @@ func _open_shop() -> void:
 	if running or paused:
 		return
 	menu_mode = "shop"
+	rewarded_continue.set_eligible(false)
+	adventure_button.hide()
+	adventure_back.hide()
 	audio_button.visible = false
 	shop_index = selected_skin
 	shop_button.visible = false
@@ -827,7 +1153,7 @@ func _shop_action() -> void:
 		subtitle_label.text = "NOT ENOUGH GEMS\nBANK: %d / COST: %d" % [wallet, SKIN_COSTS[shop_index]]
 
 func _save_profile() -> void:
-	var profile := {"version": 1, "best": best, "wallet": wallet, "owned": owned_skins, "selected": selected_skin, "day": mission_day, "progress": mission_progress, "claimed": mission_claimed}
+	var profile := {"version": 1, "best": best, "wallet": wallet, "owned": owned_skins, "selected": selected_skin, "day": mission_day, "progress": mission_progress, "claimed": mission_claimed, "adventure_stars": adventure.stars}
 	var file := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(profile))
@@ -843,6 +1169,7 @@ func _load_profile() -> void:
 	if not parsed is Dictionary:
 		return
 	var profile: Dictionary = parsed
+	adventure.load_stars(profile.get("adventure_stars", []))
 	best = maxi(best, int(profile.get("best", 0)))
 	wallet = maxi(0, int(profile.get("wallet", 0)))
 	owned_skins = [0]
@@ -874,9 +1201,13 @@ func _load_best() -> void:
 		if file:
 			best = int(file.get_32())
 
-func grant_rewarded_continue() -> void:
-	# Future integration: ONLY call after verified reward_earned signal.
-	if not game_over or continued:
+func _refresh_reward_button() -> void:
+	reward_button.visible = adventure_index < 0 and game_over and menu_mode == "main" and rewarded_continue.can_request()
+	reward_button.disabled = not reward_button.visible
+
+func _grant_rewarded_continue() -> void:
+	# Only connected to the verified, current-request reward flow.
+	if adventure_index >= 0 or not game_over or continued:
 		return
 	continued = true
 	game_over = false
@@ -890,5 +1221,6 @@ func grant_rewarded_continue() -> void:
 	spawn_clock = 1.2
 	invulnerable = 2.0
 	hint.text = "SECOND CHANCE!"
+	hint.show()
 	overlay.visible = false
 	pause_button.visible = true

@@ -1,0 +1,162 @@
+extends SceneTree
+## Simulates the actual scene, using the same one-lane input and delta cap.
+const GAME := preload("res://scenes/main.tscn")
+const LEVELS := preload("res://scripts/adventure_levels.gd")
+const BLOCKING := "XML"
+var checks: Array[Dictionary] = []
+var failures: Array[String] = []
+var clears: Array[Dictionary] = []
+var game: Node
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(label: String, ok: bool) -> void:
+	checks.append({"name": label, "passed": ok})
+	print("ADVENTURE %s: %s" % ["PASS" if ok else "FAIL", label])
+	if not ok:
+		failures.append(label)
+
+func _best_route(chart: Array[Dictionary]) -> Array[int]:
+	# Dynamic programming over adjacent-lane moves. Never depends on a boost.
+	var paths := {1: {"score": 0, "route": []}}
+	for row in chart:
+		var cells: String = row["cells"]
+		if cells.length() != 3:
+			return []
+		var next := {}
+		for lane in range(3):
+			var cell := cells.substr(lane, 1)
+			if BLOCKING.contains(cell):
+				continue
+			if not ".CSG".contains(cell):
+				return []
+			for old in paths:
+				if absi(lane - old) > 1:
+					continue
+				var earned := int(paths[old]["score"]) + int(cell == "C")
+				if not next.has(lane) or earned > int(next[lane]["score"]):
+					var candidate: Array = paths[old]["route"].duplicate()
+					candidate.append(lane)
+					next[lane] = {"score": earned, "route": candidate}
+		paths = next
+		if paths.is_empty():
+			return []
+	var best := -1
+	var result: Array[int] = []
+	for key in paths:
+		if int(paths[key]["score"]) > best:
+			best = paths[key]["score"]
+			result.assign(paths[key]["route"])
+	return result
+
+func _exercise(index: int, route: Array[int], dt: float) -> bool:
+	game.start_game(index)
+	game.set_process(false)
+	var start_wallet: int = game.wallet
+	var phases := {}
+	for step in range(ceili(50.0 / dt)):
+		if not game.running:
+			break
+		var row: int = game.adventure_rows_cleared
+		# Move only after the previous row has cleared, with one adjacent step.
+		if row < route.size() and route[row] != game.lane:
+			game._step(signi(route[row] - game.lane))
+		game._process(dt)
+		phases[game.adventure_section] = true
+	var result: bool = game.menu_mode == "adventure_clear" and not game.game_over
+	result = result and game.adventure.stars[index] == 3
+	if index == 9:
+		result = result and phases.has("Warden 1/3: Prism Beam") and phases.has("Warden 2/3: Mirror Drones") and phases.has("Warden 3/3: Overload")
+	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
+	return result
+
+func _run() -> void:
+	var report_path := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--report="):
+			report_path = arg.substr(9)
+	if report_path.is_empty():
+		printerr("Missing --report")
+		quit(2)
+		return
+	var legacy := FileAccess.open("user://neon_rush_profile_v1.json", FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({"version": 1, "best": 4299, "wallet": 55,
+		"owned": [0, 1], "selected": 1, "day": Time.get_date_string_from_system(false),
+		"progress": [3, 4, 5], "claimed": [false, false, false]}))
+	legacy.close()
+	game = GAME.instantiate()
+	root.add_child(game)
+	await process_frame
+	game.set_process(false)
+	_check("Legacy wallet, best, skin and daily missions load", game.wallet == 55 and game.best == 4299 and game.selected_skin == 1 and game.mission_progress == [3, 4, 5])
+	game.adventure_button.pressed.emit()
+	_check("World map offers First Light and locks the rest", game.menu_mode == "adventure_map" and not game.adventure_slots[0].disabled and game.adventure_slots[1].disabled)
+	game.start_game(1)
+	_check("Locked levels cannot be entered directly", game.menu_mode == "adventure_map" and not game.running)
+	game.adventure_slots[0].pressed.emit()
+	_check("First Light briefing shows crystal targets", game.menu_mode == "adventure_brief" and not game.running and "3 STARS" in game.subtitle_label.text)
+	game.play_button.pressed.emit()
+	_check("First Light starts through the menu", game.running and game.adventure_index == 0)
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = Vector2(420.0, 400.0)
+	game._unhandled_input(touch)
+	_check("Right touch moves exactly one lane", game.lane == 2)
+	touch.position = Vector2(40.0, 400.0)
+	game._unhandled_input(touch)
+	_check("Left touch moves exactly one lane", game.lane == 1)
+	game._pause()
+	var before: float = game.elapsed
+	game._process(0.05)
+	_check("Pause stops the chart and its clock", game.paused and game.elapsed == before)
+	game.play_button.pressed.emit()
+	_check("Pause button resumes same attempt", not game.paused and game.running)
+	game._pause()
+	game.adventure_back.pressed.emit()
+	_check("Paused Adventure can return to world map", not game.running and game.menu_mode == "adventure_map")
+	game.start_game(0)
+	game.spawn_clock = 999.0
+	game.objects.append({"lane": 1, "y": 690.0, "kind": "laser", "near": false})
+	game._process(0.05)
+	_check("Laser hit ends the attempt without updating Endless best", game.game_over and game.menu_mode == "adventure_retry" and game.best == 4299 and game.adventure.stars[0] == 0)
+	_check("Rewarded continue does not revive Adventure", not game.rewarded_continue.request() and game.game_over)
+	game.play_button.pressed.emit()
+	_check("Retry starts fresh on the same level", game.adventure_index == 0 and game.running and game.adventure_pickups == 0)
+	game._pause()
+	# First visit at capped 20Hz, then replay at 60Hz. Both must reach all stars.
+	for i in range(LEVELS.LEVELS.size()):
+		var chart := LEVELS.chart(i)
+		var route := _best_route(chart)
+		_check("Level %02d has a non-boosted route" % (i + 1), not route.is_empty() and route.size() == chart.size())
+		if route.is_empty():
+			continue
+		_check("Level %02d three-star clear at 20Hz" % (i + 1), _exercise(i, route, 0.05))
+		if i == 0:
+			_check("Next Level takes you directly to level 2", not game.adventure_slots.is_empty() and game.adventure.is_unlocked(1))
+			game.play_button.pressed.emit()
+			_check("Result next button opens level two briefing", game.menu_mode == "adventure_brief" and game.adventure_selection == 1)
+			game.play_button.pressed.emit()
+			_check("Next level starts from its briefing", game.adventure_index == 1 and game.running)
+		_check("Level %02d three-star replay at 60Hz" % (i + 1), _exercise(i, route, 1.0 / 60.0))
+	_check("Replaying or lowering a rating does not re-award stars", game.adventure.record_clear(0, 1) == 0 and game.adventure.stars[0] == 3)
+	_check("Boss clear returns to the complete world map", game.play_button.text == "LEVEL SELECT")
+	game.play_button.pressed.emit()
+	var restored = GAME.instantiate()
+	root.add_child(restored)
+	await process_frame
+	restored.set_process(false)
+	_check("Stars and all unlocks persist across scene reload", restored.adventure.stars.count(3) == 10 and restored.adventure.is_unlocked(9))
+	_check("Endless best and selected skin survive an Adventure save", restored.best == 4299 and restored.selected_skin == 1 and restored.owned_skins.has(1))
+	restored.play_button.pressed.emit()
+	_check("Main Play still starts Endless", restored.running and restored.adventure_index == -1)
+	var report := {"test_type": "adventure_world1", "runs_completed": 1, "passed": checks.size() - failures.size(),
+		"failed": failures.size(), "checks": checks, "invariant_failures": failures, "clears": clears}
+	var file := FileAccess.open(report_path, FileAccess.WRITE)
+	if file == null:
+		printerr("Could not write Adventure report")
+		quit(2)
+		return
+	file.store_string(JSON.stringify(report, "  "))
+	file.close()
+	quit(0 if failures.is_empty() else 1)

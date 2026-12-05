@@ -1,0 +1,57 @@
+# Neon District playtest
+
+Open this Godot 4.4.1 project and press **F5**. Choose **Adventure / Neon District**.
+Levels clear when the last row passes the player. Crystals award up to three
+stars and open the next level. Level select lets you replay a stage. Replays
+can earn a bonus for a newly earned star, not a star already recorded. **Play
+Endless** continues to use the original random generation and high score.
+
+| Stage | Gameplay hook |
+| --- | --- |
+| 1. First Light | Gentle single-block lanes, then short crystal chains |
+| 2. Crystal Street | More pickups and routes with room to miss a gem |
+| 3. Neon Traffic | Learn to read a one-lane opening before the next row |
+| 4. Shield Circuit | Optional shield pickups before tighter runs |
+| 5. Moving Shadows | Orange movers slide into their clearly marked landing lane |
+| 6. Laser Avenue | Magenta striped gates mark exactly which lanes will block |
+| 7. Magnetic Rush | Magnets and split crystal routes mixed with both hazards |
+| 8. Velocity Zone | Faster lane changes and fewer easy consecutive rows |
+| 9. Prism Approach | A mixed run with a shield before the final section |
+| 10. Prism Warden | Three waves: Prism Beam, Mirror Drones, and Overload |
+
+## Reproduce automated checks
+
+```sh
+python3 tools/run_autoplay.py --godot /path/to/godot --suite adventure
+python3 tools/run_autoplay.py --godot /path/to/godot --suite rewards
+python3 tools/run_autoplay.py --godot /path/to/godot --suite features
+python3 tools/run_autoplay.py --godot /path/to/godot --runs 100 --seconds 60
+```
+
+The Adventure check proves at least one non-boosted path through each authored
+chart and drives a three-star clear in the playable scene at both 20 Hz and 60 Hz.
+It also covers touch handler routing, retry, pause, unlocks, save reload and
+existing Endless scores. That proves reachability, not that a first-time human
+can read each pattern. For rendered checkpoints, first import assets, then run
+the following on a computer with a display (or under Xvfb):
+
+```sh
+godot --path . --script res://tests/screenshots_adventure.gd -- --output=/absolute/path/to/screens
+```
+
+The rendered script stages visual states and writes local progress; give it an
+isolated user-data directory to keep it apart from your own saves. The Python
+test commands above already isolate their data.
+
+## On a phone
+
+- Play **First Light** cold. Can a new player move one lane with a thumb on
+  either side, read the next opening and restart without searching for controls?
+- In **Moving Shadows** and **Laser Avenue**, check mover landing cues and the
+  difference between an active lane and a safe one at normal screen brightness.
+- Try **Prism Warden**. Check that each wave reads differently, and that its
+  transition cue does not cover the track.
+- Check that device back/resume, sound, an interrupted session and different
+  screen aspect ratios do not lose progress or hide controls.
+- Compare retries and time to first clear before raising difficulty. A headless
+  bot or rendered screenshot does not substitute for this check.

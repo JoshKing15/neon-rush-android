@@ -1,11 +1,13 @@
-# AdMob integration plan (NOT active in v0.1)
+# AdMob integration plan (no ads active)
 
-The current game has **no advertising SDK**, no AdMob app ID, and no live or test advertising. The rewarded-continue button is deliberately disabled.
+The current game has **no advertising SDK**, no AdMob app ID, and no live or test advertising. The rewarded-continue button stays hidden until a genuine provider has a ready ad. It never displays during a run. The automated test uses a fake provider only and does not request or render any ad.
 
 ## Architecture
 - Start with **rewarded ads**: one optional ad after a game over in exchange for a single continue.
 - Later test **interstitial ads only between completed rounds**, frequency-capped. Never interrupt gameplay or show an interstitial immediately after another ad.
-- The only game method that should grant a continue is `grant_rewarded_continue()`, called **only** when the mobile ads plugin confirms the reward event.
+- Implement an Android adapter for `scripts/rewarded_ad_provider.gd` and register it with the game’s `rewarded_continue.set_provider(adapter)` only when the ads SDK is configured and allowed to request ads. The core starts without a provider.
+- Associate the SDK callbacks with the request ID passed to `show_rewarded(request_id)`. Return one terminal `finished(request_id, earned)` per show; only report `earned = true` when the SDK reports a reward for that exact show and the full-screen ad is gone. Do not treat a dismissal, impression, or test double as an earned SDK reward. Verify the selected SDK’s callback ordering, including mediation if enabled.
+- The game ignores old/duplicate callbacks and grants at most one continue per Endless run. The Adventure campaign stays ad-free in this slice.
 - Do not give rewards on failed loads, ad dismissal, or an ad impression alone.
 
 ## Before connecting ads
@@ -25,3 +27,12 @@ Never commit store signing keys, API secrets or credentials.
 - Losing an internet connection never blocks starting another round.
 - Ads cannot cover gameplay controls.
 - Tests run on an Android handset and meet applicable AdMob/Google Play policies.
+
+## Official release references
+
+- [Google Mobile Ads rewarded ads](https://developers.google.com/admob/android/rewarded)
+- [Google test ads](https://developers.google.com/admob/android/test-ads)
+- [UMP consent and privacy options](https://developers.google.com/admob/android/privacy)
+- [Godot 4.4 Android export](https://docs.godotengine.org/en/4.4/tutorials/export/exporting_for_android.html)
+- [Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+- [16 KB Android page sizes](https://developer.android.com/guide/practices/page-sizes)
