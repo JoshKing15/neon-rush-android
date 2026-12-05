@@ -9,7 +9,7 @@ const FIRST_ROW_DELAY := 0.9
 const LAST_ROW_CLEAR_Y := 792.0
 const LEVELS := [
 	{"name": "First Light", "tip": "Tap either side to move one lane. Follow the gold crystals.", "speed": 300.0, "gap": 233.0, "stars": [9, 16], "sections": [
-		["Wake Up", "X.C .CX C.X .CX X.C X.C XC. XC. .CX .CX"],
+		["Wake Up", ".C. X.C C.X .CX X.C X.C XC. XC. .CX .CX"],
 		["Find Your Rhythm", "C.X C.X .CX X.C X.C .CX C.X .CX X.C .C."],
 	]},
 	{"name": "Crystal Street", "tip": "Follow crystal trails through the side streets.", "speed": 350.0, "gap": 235.0, "stars": [13, 22], "sections": [
@@ -45,18 +45,21 @@ const LEVELS := [
 		["Inner Perimeter", "XSX XCC XMC XCC LCL CCM CMX CCX CLL CCX LCL XCC LLC XCC XCM CCM CMM CCM LCL XCC .C."],
 	]},
 	{"name": "Prism Warden", "tip": "Survive three attack waves. Crystal lanes show where to move.", "speed": 590.0, "gap": 315.0, "stars": [24, 40], "sections": [
-		["Warden 1/3: Prism Beam", "LCL XCC LLC XCC LCL CCX CLL CCX LCL XCC LLC XCC LCL .C."],
-		["Warden 2/3: Mirror Drones", "XSX CCM CMM CCX XCM XCC MXC XCC XCM CCM CMX CCX XCM XCC XMC XCC .C."],
-		["Warden 3/3: Overload", "LCL CCX CLL CCX XCM XCC LLC XCC LCL CCM CMM CCX LCL XCC LLC XCC LCL CCX CLL CCX LCL .C."],
+		["Prism Beam", "LCL XCC LLC XCC LCL CCX CLL CCX LCL XCC LLC XCC LCL .C."],
+		["Mirror Drones", "XSX CCM CMM CCX XCM XCC MXC XCC XCM CCM CMX CCX XCM XCC XMC XCC .C."],
+		["Overload", "LCL CCX CLL CCX XCM XCC LLC XCC LCL CCM CMM CCX LCL XCC LLC XCC LCL CCX CLL CCX LCL .C."],
 	]},
 ]
 
 static func chart(index: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for section in LEVELS[index]["sections"]:
+	var sections: Array = LEVELS[index]["sections"]
+	for section_index in range(sections.size()):
+		var section: Array = sections[section_index]
 		var rows: PackedStringArray = section[1].split(" ", false)
 		for i in range(rows.size()):
-			result.append({"cells": rows[i], "cue": section[0] if i == 0 else ""})
+			result.append({"cells": rows[i], "cue": section[0] if i == 0 else "",
+				"section_start": section_index if i == 0 else -1})
 	return result
 
 static func gap_seconds(index: int) -> float:

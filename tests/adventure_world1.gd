@@ -55,6 +55,7 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	game.set_process(false)
 	var start_wallet: int = game.wallet
 	var phases := {}
+	var quiet_phases := {}
 	for step in range(ceili(50.0 / dt)):
 		if not game.running:
 			break
@@ -63,11 +64,16 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 		if row < route.size() and route[row] != game.lane:
 			game._step(signi(route[row] - game.lane))
 		game._process(dt)
-		phases[game.adventure_section] = true
+		if game._warden_cue_active():
+			phases[game.adventure_phase] = game.adventure_section
+		elif game.adventure_phase >= 0:
+			quiet_phases[game.adventure_phase] = true
 	var result: bool = game.menu_mode == "adventure_clear" and not game.game_over
 	result = result and game.adventure.stars[index] == 3 and game.adventure_hits == 0
 	if index == 9:
-		result = result and phases.has("Warden 1/3: Prism Beam") and phases.has("Warden 2/3: Mirror Drones") and phases.has("Warden 3/3: Overload")
+		_check("All three Warden cards announce their proper phase at %dHz" % roundi(1.0 / dt),
+			phases == {0: "Prism Beam", 1: "Mirror Drones", 2: "Overload"})
+		_check("Warden cards leave each phase unobstructed at %dHz" % roundi(1.0 / dt), quiet_phases.size() == 3)
 	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
 	return result
 
@@ -98,6 +104,15 @@ func _run() -> void:
 	_check("First Light briefing shows crystal targets", game.menu_mode == "adventure_brief" and not game.running and "3 STARS" in game.subtitle_label.text)
 	game.play_button.pressed.emit()
 	_check("First Light starts through the menu", game.running and game.adventure_index == 0)
+	_check("First Light explains the safe starting lane", "MIDDLE" in game._first_light_tip())
+	for step in range(75):
+		game._process(0.05)
+	_check("First Light gives an idle player the first crystal", game.running and game.adventure_pickups == 1 and game.adventure_hits == 0)
+	_check("First Light points to the gold route after the first crystal", "GOLD" in game._first_light_tip())
+	for step in range(35):
+		game._process(0.05)
+	_check("First Light retires coaching after the opening", game.running and game._first_light_tip().is_empty())
+	game.start_game(0)
 	var touch := InputEventScreenTouch.new()
 	touch.pressed = true
 	touch.position = Vector2(420.0, 400.0)

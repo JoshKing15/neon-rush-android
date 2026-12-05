@@ -113,6 +113,12 @@ const DISTRICT_PALETTES := [
 	Color("38eaff"), Color("ffd471"), Color("af8bff"), Color("66efdf"), Color("ff9a56"),
 	Color("ef78ff"), Color("ac9cff"), Color("79f2ad"), Color("9ac2ff"), Color("ff679a"),
 ]
+const ADVENTURE_CUE_DURATION := 1.8
+const WARDEN_CUES := [
+	["READ THE STRIPED LASER LANES", Color("f368ff")],
+	["WATCH WHERE THE DRONES LAND", Color("ffaf67")],
+	["LASERS AND DRONES TOGETHER", Color("ff729a")],
+]
 const DISTRICT_SKYLINE := [42.0, 74.0, 31.0, 62.0, 91.0, 52.0, 66.0, 36.0, 83.0]
 var adventure := AdventureProgress.new()
 var adventure_index := -1
@@ -123,6 +129,7 @@ var adventure_pickups := 0
 var adventure_hits := 0
 var adventure_rows_cleared := 0
 var adventure_section := ""
+var adventure_phase := -1
 var adventure_cue_until := 0.0
 var adventure_track: Array[float] = []
 var adventure_button: Button
@@ -447,6 +454,7 @@ func start_game(index: int = -1) -> void:
 	adventure_track.clear()
 	adventure_chart.clear()
 	adventure_section = ""
+	adventure_phase = -1
 	adventure_cue_until = 0.0
 	if index < 0:
 		audio_settings.play_level(1)
@@ -653,8 +661,12 @@ func _advance_adventure_chart(dt: float) -> void:
 	var cue: String = row["cue"]
 	if not cue.is_empty():
 		adventure_section = cue
-		adventure_cue_until = elapsed + 1.5
-		_feedback(cue.to_upper())
+		adventure_phase = row["section_start"]
+		adventure_cue_until = elapsed + ADVENTURE_CUE_DURATION
+		# The Warden uses a separate cue panel below the hit line, not floating
+		# text over an incoming pattern.
+		if adventure_index != AdventureLevels.LEVELS.size() - 1 and adventure_index != 0:
+			_feedback(cue.to_upper())
 		audio_settings.play_effect("pickup")
 	var cells: String = row["cells"]
 	for n in range(3):
@@ -1163,14 +1175,40 @@ func _draw_district_edges(tint: Color) -> void:
 			for window in range(3):
 				draw_rect(Rect2(x + 5 + 7 * window, y + 7, 3, 7), Color(tint, 0.24))
 
+func _first_light_tip() -> String:
+	if adventure_index != 0 or adventure_rows_cleared >= 3:
+		return ""
+	if adventure_pickups == 0 and adventure_rows_cleared == 0:
+		return "FIRST CRYSTAL: START IN THE MIDDLE"
+	return "FOLLOW THE GOLD CRYSTALS"
+
+func _warden_cue_active() -> bool:
+	return adventure_index == AdventureLevels.LEVELS.size() - 1 and \
+		adventure_phase >= 0 and elapsed < adventure_cue_until
+
 func _draw_adventure_status(tint: Color) -> void:
 	var progress := float(adventure_rows_cleared) / float(adventure_chart.size())
-	draw_rect(Rect2(60, 771, 360, 22), Color("10152d"))
-	draw_rect(Rect2(60, 771, 360 * progress, 22), Color(tint, 0.24))
-	draw_rect(Rect2(60, 771, 360, 22), Color(tint, 0.65), false, 1.0)
 	var caption := adventure_section if not adventure_section.is_empty() else "GET READY"
-	draw_string(ThemeDB.fallback_font, Vector2(60, 788), "%s   %d%%" % [caption, roundi(100 * progress)],
-		HORIZONTAL_ALIGNMENT_CENTER, 360, 13, Color("e1fcff"))
+	var is_warden := adventure_index == AdventureLevels.LEVELS.size() - 1
+	if is_warden and adventure_phase >= 0:
+		tint = WARDEN_CUES[adventure_phase][1]
+		caption = "WAVE %d/3: %s" % [adventure_phase + 1, adventure_section.to_upper()]
+	var coaching := _first_light_tip()
+	if _warden_cue_active():
+		var card := Rect2(55, 751, 370, 47)
+		draw_rect(card, Color("101226"))
+		draw_rect(card, tint, false, 2.0)
+		draw_string(ThemeDB.fallback_font, Vector2(55, 771), caption,
+			HORIZONTAL_ALIGNMENT_CENTER, 370, 17, tint)
+		draw_string(ThemeDB.fallback_font, Vector2(55, 790), WARDEN_CUES[adventure_phase][0],
+			HORIZONTAL_ALIGNMENT_CENTER, 370, 13, Color("e1fcff"))
+	else:
+		draw_rect(Rect2(60, 771, 360, 22), Color("10152d"))
+		draw_rect(Rect2(60, 771, 360 * progress, 22), Color(tint, 0.24))
+		draw_rect(Rect2(60, 771, 360, 22), Color(tint, 0.65), false, 1.0)
+		var status := coaching if not coaching.is_empty() else "%s   %d%%" % [caption, roundi(100 * progress)]
+		draw_string(ThemeDB.fallback_font, Vector2(60, 787), status,
+			HORIZONTAL_ALIGNMENT_CENTER, 360, 14, Color("e1fcff"))
 	if adventure_row == adventure_chart.size() and not adventure_track.is_empty():
 		var last_y: float = adventure_track.back() - 52.0
 		if last_y > 185.0:
@@ -1179,20 +1217,6 @@ func _draw_adventure_status(tint: Color) -> void:
 					draw_rect(Rect2(45 + tile * 15, last_y, 15, 5), Color(tint, 0.66))
 				else:
 					draw_rect(Rect2(45 + tile * 15, last_y + 5, 15, 5), Color(tint, 0.66))
-	if adventure_index != AdventureLevels.LEVELS.size() - 1:
-		return
-	# The Warden overheats one ring at the end of each wave. Its icon is
-	# kept above the road; it never conceals the patterns players must read.
-	var center := Vector2(240, 183)
-	var hot := maxf(0.0, adventure_cue_until - elapsed) / 1.5
-	draw_circle(center, 19.0 + hot * 6.0, Color(tint, 0.18 + hot * 0.2))
-	draw_colored_polygon(PackedVector2Array([center + Vector2(0, -15), center + Vector2(15, 0),
-		center + Vector2(0, 15), center + Vector2(-15, 0)]), tint)
-	draw_circle(center, 6.0, Color("241128"))
-	var phases_left := 1 if adventure_section.contains("3/3") else (2 if adventure_section.contains("2/3") else 3)
-	for i in range(3):
-		var ring_color := tint if i < phases_left else Color("3a263e")
-		draw_line(center + Vector2(-35 + i * 26, 25), center + Vector2(-17 + i * 26, 25), ring_color, 3.0)
 
 func _check_daily_reset() -> void:
 	var today := Time.get_date_string_from_system(false)

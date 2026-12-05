@@ -45,10 +45,15 @@ func _run() -> void:
 	for i in range(9):
 		game.adventure.record_clear(i, 2)
 	game.start_game(9)
-	for i in range(40):
-		game._process(0.05)
-	await _capture("05_prism_warden")
+	for phase in range(3):
+		for frame in range(500):
+			if game._warden_cue_active() and game.adventure_phase == phase:
+				break
+			# This is a capture, not simulation QA; stay alive for each cue.
+			game.invulnerable = 1.0
+			game._process(0.05)
+		await _capture("05_prism_warden_wave_%d" % (phase + 1))
 	game.adventure_pickups = 42
 	game._clear_adventure()
 	await _capture("06_warden_down")
-	quit(0 if count == 7 else 1)
+	quit(0 if count == 9 else 1)
