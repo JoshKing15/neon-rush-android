@@ -60,10 +60,18 @@ test commands above already isolate their data.
 
 ### Export an offline preview APK
 
-Install the matching Godot 4.4.1 export templates, set your Java SDK and
-Android SDK paths in Godot's editor settings, and import the project. Use the
-**Android Preview** preset to export a **debug APK** (ARM64/ARMv7). From the
-command line:
+Godot 4.4.1 remains the gameplay QA baseline. For this newer Android preview,
+use **Godot 4.5.1** with its matching export templates, enable the Java and
+Android SDK paths in editor settings, and import the project. Export a **debug
+APK** (ARM64/ARMv7) from the **Android Preview** preset:
+
+- Preview 2 uses Android target SDK 35 and does not request internet access.
+- The APK signature and ZIP alignment were checked with Android Build Tools.
+  Both bundled ARM64 native libraries have 16 KB ELF load alignment.
+- Android launch, touch, audio and performance still need a handset playtest.
+  Static package checks do not qualify this as a Google Play release.
+
+From the command line:
 
 ```sh
 godot --headless --path . --import
@@ -75,5 +83,4 @@ production app or use that app's saved data. It has no ads and does not need the
 internet. It is a handset test build, not a Play Store release: an AAB,
 production package and signing, current target API, native library compatibility,
 consent and actual AdMob test-device QA are separate launch gates. Install only
-on a device you control, and only permit installation from the source you use
-to open this particular APK.
+on a device you control, using a preview you built or obtained from a trusted source.
