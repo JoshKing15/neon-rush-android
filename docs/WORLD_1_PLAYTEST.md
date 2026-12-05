@@ -55,3 +55,23 @@ test commands above already isolate their data.
   screen aspect ratios do not lose progress or hide controls.
 - Compare retries and time to first clear before raising difficulty. A headless
   bot or rendered screenshot does not substitute for this check.
+
+### Export an offline preview APK
+
+Install the matching Godot 4.4.1 export templates, set your Java SDK and
+Android SDK paths in Godot's editor settings, and import the project. Use the
+**Android Preview** preset to export a **debug APK** (ARM64/ARMv7). From the
+command line:
+
+```sh
+godot --headless --path . --import
+godot --headless --path . --export-debug "Android Preview" /absolute/path/Neon-Rush-Preview.apk
+```
+
+The preview has its own Android package so it does not replace an existing
+production app or use that app's saved data. It has no ads and does not need the
+internet. It is a handset test build, not a Play Store release: an AAB,
+production package and signing, current target API, native library compatibility,
+consent and actual AdMob test-device QA are separate launch gates. Install only
+on a device you control, and only permit installation from the source you use
+to open this particular APK.
