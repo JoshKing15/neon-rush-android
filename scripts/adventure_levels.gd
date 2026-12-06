@@ -44,7 +44,7 @@ const LEVELS := [
 		["Outer Perimeter", "LCL CCX CMM CCX XCM XCC LLC XCC XCM CCX CLL CCX LCL XCC MXC XCC LCL CCX"],
 		["Inner Perimeter", "XSX XCC XMC XCC LCL CCM CMX CCX CLL CCX LCL XCC LLC XCC XCM CCM CMM CCM LCL XCC .C."],
 	]},
-	{"name": "Prism Warden", "tip": "Survive three attack waves. Crystal lanes show where to move.", "speed": 590.0, "gap": 315.0, "stars": [24, 40], "sections": [
+	{"name": "Prism Warden", "tip": "Survive each wave to shatter an armor plate. Follow the gold crystals.", "speed": 590.0, "gap": 315.0, "stars": [24, 40], "sections": [
 		["Prism Beam", "LCL XCC LLC XCC LCL CCX CLL CCX LCL XCC LLC XCC LCL .C."],
 		["Mirror Drones", "XSX CCM CMM CCX XCM XCC MXC XCC XCM CCM CMX CCX XCM XCC XMC XCC .C."],
 		["Overload", "LCL CCX CLL CCX XCM XCC LLC XCC LCL CCM CMM CCX LCL XCC LLC XCC LCL CCX CLL CCX LCL .C."],

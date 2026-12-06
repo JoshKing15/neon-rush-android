@@ -25,7 +25,7 @@ Endless** continues to use the original random generation and high score.
 | 7. Magnetic Rush | Magnets and split crystal routes mixed with both hazards |
 | 8. Velocity Zone | Faster lane changes and fewer easy consecutive rows |
 | 9. Prism Approach | A mixed run with a shield before the final section |
-| 10. Prism Warden | Prism Beam, Mirror Drones, and Overload each get a distinct cue below the track |
+| 10. Prism Warden | Prism Beam, Mirror Drones, and Overload each shatter one armor plate after the final row passes |
 
 ## Reproduce automated checks
 
@@ -74,7 +74,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 4 uses Android target SDK 35 and does not request internet access.
+- Preview 5 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

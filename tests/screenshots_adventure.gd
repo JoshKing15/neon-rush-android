@@ -53,7 +53,20 @@ func _run() -> void:
 			game.invulnerable = 1.0
 			game._process(0.05)
 		await _capture("05_prism_warden_wave_%d" % (phase + 1))
-	game.adventure_pickups = 42
-	game._clear_adventure()
+		for frame in range(500):
+			if game.warden_broken > phase:
+				break
+			# Keep the actual chart advancing for the rendered damage state.
+			game.invulnerable = 1.0
+			game._process(0.05)
+		if game.warden_broken != phase + 1:
+			printerr("Did not reach armor break %d" % (phase + 1))
+			quit(1)
+			return
+		for frame in range(4):
+			game._process(0.05)
+		await _capture("08_warden_armor_break_%d" % (phase + 1))
+	for frame in range(35):
+		game._process(0.05)
 	await _capture("06_warden_down")
-	quit(0 if count == 9 else 1)
+	quit(0 if count == 12 and game.menu_mode == "adventure_clear" else 1)

@@ -114,6 +114,9 @@ const DISTRICT_PALETTES := [
 	Color("ef78ff"), Color("ac9cff"), Color("79f2ad"), Color("9ac2ff"), Color("ff679a"),
 ]
 const ADVENTURE_CUE_DURATION := 1.8
+const WARDEN_INDEX := 9
+const WARDEN_PLATE_TINT := Color("ff94c5")
+const WARDEN_BREAK_TIME := 0.65
 const WARDEN_CUES := [
 	["READ THE STRIPED LASER LANES", Color("f368ff")],
 	["WATCH WHERE THE DRONES LAND", Color("ffaf67")],
@@ -132,6 +135,10 @@ var adventure_section := ""
 var adventure_phase := -1
 var adventure_cue_until := 0.0
 var adventure_track: Array[float] = []
+var warden_wave_ends: Array[int] = []
+var warden_broken := 0
+var warden_break_left := 0.0
+var warden_finishing := false
 var adventure_button: Button
 var adventure_back: Button
 var adventure_grid: GridContainer
@@ -456,11 +463,19 @@ func start_game(index: int = -1) -> void:
 	adventure_section = ""
 	adventure_phase = -1
 	adventure_cue_until = 0.0
+	warden_wave_ends.clear()
+	warden_broken = 0
+	warden_break_left = 0.0
+	warden_finishing = false
 	if index < 0:
 		audio_settings.play_level(1)
 	else:
 		adventure_chart = AdventureLevels.chart(index)
-		if index == AdventureLevels.LEVELS.size() - 1:
+		if index == WARDEN_INDEX:
+			for row in range(1, adventure_chart.size()):
+				if int(adventure_chart[row]["section_start"]) >= 0:
+					warden_wave_ends.append(row)
+			warden_wave_ends.append(adventure_chart.size())
 			audio_settings.play_boss(1)
 		else:
 			audio_settings.play_level(index + 1)
@@ -504,7 +519,7 @@ func start_game(index: int = -1) -> void:
 	else:
 		hint.position = Vector2(20, 108)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	hint.show()
+	hint.visible = adventure_index != WARDEN_INDEX
 	hud.show()
 	overlay.visible = false
 	pause_button.visible = true
@@ -518,6 +533,14 @@ func _process(delta: float) -> void:
 	_animate_fx(delta)
 	# Cap simulation delta to avoid collision tunnelling and huge resume jumps.
 	var dt := minf(delta, 0.05)
+	warden_break_left = maxf(0.0, warden_break_left - dt)
+	# Give the last shatter a moment to land without moving hazards, changing
+	# score, or delaying restart after a failed attempt.
+	if warden_finishing:
+		if warden_break_left <= 0.0:
+			_clear_adventure()
+		queue_redraw()
+		return
 	elapsed += dt
 	invulnerable = maxf(0.0, invulnerable - dt)
 	magnet_time = maxf(0.0, magnet_time - dt)
@@ -640,7 +663,9 @@ func _process(delta: float) -> void:
 		else:
 			objects[i] = obj
 
-	if running and adventure_index >= 0 and adventure_rows_cleared == adventure_chart.size():
+	if running and adventure_index == WARDEN_INDEX:
+		_update_warden_armor()
+	elif running and adventure_index >= 0 and adventure_rows_cleared == adventure_chart.size():
 		_clear_adventure()
 	_refresh_hud()
 	queue_redraw()
@@ -665,7 +690,7 @@ func _advance_adventure_chart(dt: float) -> void:
 		adventure_cue_until = elapsed + ADVENTURE_CUE_DURATION
 		# The Warden uses a separate cue panel below the hit line, not floating
 		# text over an incoming pattern.
-		if adventure_index != AdventureLevels.LEVELS.size() - 1 and adventure_index != 0:
+		if adventure_index != WARDEN_INDEX and adventure_index != 0:
 			_feedback(cue.to_upper())
 		audio_settings.play_effect("pickup")
 	var cells: String = row["cells"]
@@ -675,7 +700,21 @@ func _advance_adventure_chart(dt: float) -> void:
 		if not kind.is_empty():
 			objects.append({"lane": n, "y": -55.0, "kind": kind, "near": false, "route": marker == "C", "row": adventure_row})
 
+func _update_warden_armor() -> void:
+	# Count cleared rows, not spawned rows. The next wave can already be
+	# visible above the player while the previous wave is still dangerous.
+	if warden_broken >= warden_wave_ends.size() or adventure_rows_cleared < warden_wave_ends[warden_broken]:
+		return
+	warden_broken += 1
+	warden_break_left = WARDEN_BREAK_TIME
+	_tone(250.0 - 45.0 * float(warden_broken), 0.14)
+	if warden_broken == warden_wave_ends.size():
+		warden_finishing = true
+		swipe.reset()
+		pause_button.hide()
+
 func _clear_adventure() -> void:
+	warden_finishing = false
 	running = false
 	swipe.reset()
 	var rating := AdventureLevels.rating(adventure_index, adventure_pickups)
@@ -684,7 +723,7 @@ func _clear_adventure() -> void:
 	var bonus := new_stars * STAR_GEM_BONUS
 	wallet += bonus
 	_save_profile()
-	var last_level := adventure_index == AdventureLevels.LEVELS.size() - 1
+	var last_level := adventure_index == WARDEN_INDEX
 	var level_name: String = AdventureLevels.LEVELS[adventure_index]["name"]
 	var thresholds: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
 	var improvement := "PERFECT CLEAR" if rating == 3 else "NEXT STAR AT %d CRYSTALS" % int(thresholds[rating - 1])
@@ -838,7 +877,7 @@ func _toggle_pause() -> void:
 		_pause()
 
 func _pause() -> void:
-	if not running:
+	if not running or warden_finishing:
 		return
 	swipe.reset()
 	paused = true
@@ -848,7 +887,7 @@ func _resume() -> void:
 	swipe.reset()
 	paused = false
 	hint.text = _play_controls_hint()
-	hint.show()
+	hint.visible = adventure_index != WARDEN_INDEX
 	overlay.visible = false
 	pause_button.visible = true
 
@@ -938,6 +977,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_step(-1 if event.position.x < WIDTH * 0.5 else 1)
 
 func _step(direction: int) -> void:
+	if warden_finishing:
+		return
 	var old_lane := lane
 	lane = clampi(lane + direction, 0, 2)
 	if old_lane != lane:
@@ -1164,6 +1205,42 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(100, 169), combo_banner,
 			HORIZONTAL_ALIGNMENT_CENTER, 280, 18, Color(CYAN, opacity))
 
+	if running and adventure_index == WARDEN_INDEX:
+		_draw_warden_armor()
+
+func _draw_warden_armor() -> void:
+	var panel := Rect2(55, 801, 370, 53)
+	draw_rect(panel, Color("101226"))
+	draw_line(Vector2(55, 801), Vector2(425, 801), Color(WARDEN_PLATE_TINT, 0.55), 1.0)
+	var label := "WARDEN ARMOR   %d / 3" % (3 - warden_broken)
+	if warden_finishing:
+		label = "WARDEN DOWN"
+	elif warden_break_left > 0.0:
+		label = "PLATE SHATTERED   •   %d LEFT" % (3 - warden_broken)
+	draw_string(ThemeDB.fallback_font, Vector2(55, 819), label, HORIZONTAL_ALIGNMENT_CENTER,
+		370, 14, WARDEN_PLATE_TINT if warden_break_left <= 0.0 else GOLD)
+	for p in range(3):
+		var origin := Vector2(175.0 + 65.0 * p, 839.0)
+		var intact := p >= warden_broken
+		var plate := PackedVector2Array([origin + Vector2(-17, -6), origin + Vector2(0, -11),
+			origin + Vector2(17, -6), origin + Vector2(12, 4), origin + Vector2(0, 9),
+			origin + Vector2(-12, 4), origin + Vector2(-17, -6)])
+		draw_colored_polygon(plate, Color("582b55") if intact else Color("22263b"))
+		draw_polyline(plate, WARDEN_PLATE_TINT if intact else Color("586079"), 1.5, true)
+		if intact:
+			draw_line(origin + Vector2(-7, -1), origin + Vector2(7, -1), WARDEN_PLATE_TINT, 2.0, true)
+		else:
+			draw_line(origin + Vector2(-5, -4), origin + Vector2(5, 4), Color("8b91a8"), 1.5, true)
+			draw_line(origin + Vector2(5, -4), origin + Vector2(-5, 4), Color("8b91a8"), 1.5, true)
+		if p == warden_broken - 1 and warden_break_left > 0.0:
+			var progress := 1.0 - warden_break_left / WARDEN_BREAK_TIME
+			for shard in range(6):
+				var side := -1.0 if shard < 3 else 1.0
+				var v := Vector2(side * (9.0 + float(shard % 3) * 6.0), -2.0 - float(shard % 3) * 4.0)
+				var pos := origin + v * (0.4 + progress * 1.45)
+				draw_colored_polygon(PackedVector2Array([pos, pos + Vector2(4.0 * side, -3),
+					pos + Vector2(6.0 * side, 3)]), Color(GOLD, 1.0 - progress))
+
 func _draw_district_edges(tint: Color) -> void:
 	# Decorative side walls stay outside the playable lanes and touch zones.
 	for j in range(11):
@@ -1183,13 +1260,13 @@ func _first_light_tip() -> String:
 	return "FOLLOW THE GOLD CRYSTALS"
 
 func _warden_cue_active() -> bool:
-	return adventure_index == AdventureLevels.LEVELS.size() - 1 and \
+	return adventure_index == WARDEN_INDEX and \
 		adventure_phase >= 0 and elapsed < adventure_cue_until
 
 func _draw_adventure_status(tint: Color) -> void:
 	var progress := float(adventure_rows_cleared) / float(adventure_chart.size())
 	var caption := adventure_section if not adventure_section.is_empty() else "GET READY"
-	var is_warden := adventure_index == AdventureLevels.LEVELS.size() - 1
+	var is_warden := adventure_index == WARDEN_INDEX
 	if is_warden and adventure_phase >= 0:
 		tint = WARDEN_CUES[adventure_phase][1]
 		caption = "WAVE %d/3: %s" % [adventure_phase + 1, adventure_section.to_upper()]

@@ -56,6 +56,10 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	var start_wallet: int = game.wallet
 	var phases := {}
 	var quiet_phases := {}
+	var plate_break_rows: Array[int] = []
+	var last_plate_count := 0
+	var finishing_frames := 0
+	var finish_stable := true
 	for step in range(ceili(50.0 / dt)):
 		if not game.running:
 			break
@@ -63,7 +67,19 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 		# Move only after the previous row has cleared, with one adjacent step.
 		if row < route.size() and route[row] != game.lane:
 			game._step(signi(route[row] - game.lane))
+		var was_finishing: bool = game.warden_finishing
+		var score_at_finish: int = game.score
+		var time_at_finish: float = game.elapsed
+		var lane_at_finish: int = game.lane
+		if was_finishing:
+			game._step(-1 if game.lane > 0 else 1)
 		game._process(dt)
+		if was_finishing:
+			finishing_frames += 1
+			finish_stable = finish_stable and game.score == score_at_finish and game.elapsed == time_at_finish and game.lane == lane_at_finish
+		if game.warden_broken != last_plate_count:
+			last_plate_count = game.warden_broken
+			plate_break_rows.append(game.adventure_rows_cleared)
 		if game._warden_cue_active():
 			phases[game.adventure_phase] = game.adventure_section
 		elif game.adventure_phase >= 0:
@@ -73,7 +89,11 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	if index == 9:
 		_check("All three Warden cards announce their proper phase at %dHz" % roundi(1.0 / dt),
 			phases == {0: "Prism Beam", 1: "Mirror Drones", 2: "Overload"})
-		_check("Warden cards leave each phase unobstructed at %dHz" % roundi(1.0 / dt), quiet_phases.size() == 3)
+		_check("Warden cards expire during each phase at %dHz" % roundi(1.0 / dt), quiet_phases.size() == 3)
+		_check("Warden loses one plate only after each final row at %dHz" % roundi(1.0 / dt),
+			plate_break_rows == [14, 31, 53] and game.warden_broken == 3)
+		_check("Warden finale is visible without scoring or movement at %dHz" % roundi(1.0 / dt),
+			finishing_frames > 1 and finish_stable and not game.warden_finishing)
 	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
 	return result
 
@@ -166,7 +186,19 @@ func _run() -> void:
 	var weaker: Dictionary = game.adventure.record_result(0, 1, false)
 	_check("A worse replay cannot remove records or clean badges", not weaker["record"] and game.adventure.scores[0] == prior_level_best and game.adventure.clean_clears[0])
 	_check("Boss clear returns to the complete world map", game.play_button.text == "LEVEL SELECT")
+	game.start_game(9)
+	_check("Boss rematch starts with all three plates restored", game.warden_broken == 0 and not game.warden_finishing and game.warden_break_left == 0.0)
+	game.adventure_rows_cleared = 14
+	game._update_warden_armor()
+	game._pause()
+	var before_pause: float = game.warden_break_left
+	game._process(0.05)
+	_check("Pause preserves plate damage and shatter time", game.warden_broken == 1 and game.warden_break_left == before_pause)
+	game._resume()
+	game._end_game()
 	game.play_button.pressed.emit()
+	_check("Retry restores boss armor without a fake clear", game.warden_broken == 0 and not game.warden_finishing and game.running and game.adventure_index == 9)
+	game._open_adventure()
 	var restored = GAME.instantiate()
 	root.add_child(restored)
 	await process_frame
