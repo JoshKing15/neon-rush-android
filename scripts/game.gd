@@ -877,6 +877,16 @@ func _pattern_reachable(pattern: Array, initial_lane: int) -> bool:
 		reachable = next_lanes
 	return true
 
+func _adventure_crash_tip() -> String:
+	match last_collision.get("kind", ""):
+		"block":
+			return "HIT A BLOCK\nPick an open lane one row ahead."
+		"mover":
+			return "HIT A MOVING BLOCK\nOrange chevrons show where it lands."
+		"laser":
+			return "HIT A LASER\nAvoid the striped lanes."
+	return ""
+
 func _end_game() -> void:
 	running = false
 	game_over = true
@@ -890,6 +900,9 @@ func _end_game() -> void:
 		_show_menu("RUN ENDED", "%s\n%d%% COMPLETE  •  %d CRYSTALS" %
 			[AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
 			roundi(100.0 * adventure_rows_cleared / adventure_chart.size()), adventure_pickups], "RETRY LEVEL")
+		var tip := _adventure_crash_tip()
+		if not tip.is_empty():
+			subtitle_label.text += "\n\n" + tip
 		if practice_active:
 			subtitle_label.text += "\nPRACTICE  •  NO PROGRESS SAVED"
 			play_button.text = "RETRY PRACTICE"

@@ -5,7 +5,9 @@ Tap either side of the track by default. In **Settings / Audio & Touch**, enable
 **Swipe instead of tapping** for horizontal, one-lane swipes on a touchscreen.
 The choice is saved; keyboard and physical mouse controls are unchanged.
 Esc or Android Back pauses a run or backs out of the current menu. Use the
-Pause button to return to the level map. Level clears play a short rising cue
+Pause button to return to the level map. If you crash in Adventure, the
+results name the hazard and give a short tip before **Retry Level**.
+Level clears play a short rising cue
 when arcade tones are on.
 Levels clear when the last row passes the player. Crystals award up to three
 stars and open the next level. Use Replay Level on a clear result to restart
@@ -86,7 +88,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 7 uses Android target SDK 35 and does not request internet access.
+- Preview 8 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

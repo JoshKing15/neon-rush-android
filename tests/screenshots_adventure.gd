@@ -61,6 +61,15 @@ func _run() -> void:
 	if not practice:
 		for i in range(9):
 			game.adventure.record_clear(i, 2)
+	for kind in ["block", "mover", "laser"]:
+		game.start_game(9, practice)
+		game.spawn_clock = 999.0
+		game.objects.append({"lane": 1, "y": 690.0, "kind": kind, "near": false, "row": 1})
+		game._process(0.05)
+		if game.menu_mode != "adventure_retry":
+			quit(1)
+			return
+		await _capture("11_retry_" + kind)
 	game.start_game(9, practice)
 	for phase in range(3):
 		for frame in range(500):
@@ -86,4 +95,4 @@ func _run() -> void:
 	for frame in range(35):
 		game._process(0.05)
 	await _capture("06_warden_down")
-	quit(0 if count == (14 if practice else 13) and game.menu_mode == "adventure_clear" else 1)
+	quit(0 if count == (17 if practice else 16) and game.menu_mode == "adventure_clear" else 1)

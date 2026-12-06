@@ -116,6 +116,8 @@ func _check_practice() -> void:
 	game.objects.append({"lane": 1, "y": 690.0, "kind": "laser", "near": false})
 	game._process(0.05)
 	_check("Practice fails normally and never offers a rewarded continue", game.play_button.text == "RETRY PRACTICE" and not game.rewarded_continue.request())
+	_check("Practice still shows both the reason and the no-save notice",
+		"HIT A LASER" in game.subtitle_label.text and "NO PROGRESS SAVED" in game.subtitle_label.text)
 	game.play_button.pressed.emit()
 	_check("Practice retry starts the fight with all armor", game.running and game.practice_active and game.warden_broken == 0)
 	var route := _best_route(LEVELS.chart(9))
@@ -136,6 +138,27 @@ func _check_practice() -> void:
 	game._pause()
 	game.adventure_back.pressed.emit()
 	_check("Leaving practice restores the normal level map", not game.practice_active and game.menu_mode == "adventure_map" and game.adventure_slots[9].disabled)
+
+func _check_crash_coaching() -> void:
+	var expected := {
+		"block": ["HIT A BLOCK", "open lane"],
+		"mover": ["HIT A MOVING BLOCK", "Orange chevrons"],
+		"laser": ["HIT A LASER", "striped lanes"],
+	}
+	for kind in expected.keys():
+		game.start_game(0)
+		game.spawn_clock = 999.0
+		game.objects.append({"lane": 1, "y": 690.0, "kind": kind, "near": false, "row": 1})
+		game._process(0.05)
+		_check("Fatal %s collision yields the matching actionable tip" % kind,
+			game.game_over and game.menu_mode == "adventure_retry" and expected[kind][0] in game.subtitle_label.text and expected[kind][1] in game.subtitle_label.text)
+		_check("Retry remains the primary button for a %s collision" % kind,
+			game.play_button.text == "RETRY LEVEL" and not game.replay_button.visible)
+		game.play_button.pressed.emit()
+		_check("Retry after a %s starts fresh without stale collision data" % kind,
+			game.running and game.last_collision.is_empty() and game._adventure_crash_tip().is_empty())
+	game._end_game()
+	_check("A result without hazard data shows no guessed cause", not "HIT A " in game.subtitle_label.text)
 
 func _run() -> void:
 	var report_path := ""
@@ -207,6 +230,7 @@ func _run() -> void:
 	game.score = 12
 	game._clear_adventure()
 	_check("A shielded clear records a score, not the clean badge", game.adventure.scores[0] == 12 and not game.adventure.clean_clears[0])
+	_check_crash_coaching()
 	# First visit at capped 20Hz, then replay at 60Hz. Both must reach all stars.
 	for i in range(LEVELS.LEVELS.size()):
 		var chart := LEVELS.chart(i)
