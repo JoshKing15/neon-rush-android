@@ -97,6 +97,46 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
 	return result
 
+func _check_practice() -> void:
+	var enabled := OS.get_cmdline_user_args().has("--playtest")
+	_check("Preview practice visibility matches debug opt-in",
+		game.practice_button.is_visible_in_tree() == enabled and game.adventure_slots[9].disabled)
+	if not enabled:
+		game.start_game(9, true)
+		_check("Ordinary runs cannot bypass the boss lock", not game.running and game.menu_mode == "adventure_map")
+		return
+	var before_profile := FileAccess.get_file_as_string("user://neon_rush_profile_v1.json")
+	var before_mission: Array = game.mission_progress.duplicate()
+	var before_wallet: int = game.wallet
+	game.practice_button.pressed.emit()
+	_check("Practice has a clearly labelled briefing", game.practice_selected and "NO PROGRESS SAVED" in game.subtitle_label.text)
+	game.play_button.pressed.emit()
+	_check("Practice starts on Warden from a locked save", game.running and game.practice_active and game.adventure_index == 9 and not game.adventure.is_unlocked(9))
+	game.spawn_clock = 999.0
+	game.objects.append({"lane": 1, "y": 690.0, "kind": "laser", "near": false})
+	game._process(0.05)
+	_check("Practice fails normally and never offers a rewarded continue", game.play_button.text == "RETRY PRACTICE" and not game.rewarded_continue.request())
+	game.play_button.pressed.emit()
+	_check("Practice retry starts the fight with all armor", game.running and game.practice_active and game.warden_broken == 0)
+	var route := _best_route(LEVELS.chart(9))
+	for i in range(1000):
+		if not game.running:
+			break
+		var row: int = game.adventure_rows_cleared
+		if row < route.size() and route[row] != game.lane:
+			game._step(signi(route[row] - game.lane))
+		game._process(0.05)
+	_check("The full three-wave practice chart is playable", game.menu_mode == "adventure_clear" and game.warden_broken == 3 and game.adventure_pickups >= 40)
+	_check("Practice shows a result without awarding progress",
+		"NO PROGRESS SAVED" in game.subtitle_label.text and not game.adventure.is_unlocked(9) and game.adventure.scores[9] == 0 and game.adventure.stars[9] == 0 and not game.adventure.clean_clears[9])
+	_check("Practice leaves wallet, missions and saved bytes unchanged",
+		game.wallet == before_wallet and game.mission_progress == before_mission and FileAccess.get_file_as_string("user://neon_rush_profile_v1.json") == before_profile)
+	game.replay_button.pressed.emit()
+	_check("Practice result can replay the boss without changing modes", game.running and game.practice_active and game.warden_broken == 0)
+	game._pause()
+	game.adventure_back.pressed.emit()
+	_check("Leaving practice restores the normal level map", not game.practice_active and game.menu_mode == "adventure_map" and game.adventure_slots[9].disabled)
+
 func _run() -> void:
 	var report_path := ""
 	for arg in OS.get_cmdline_user_args():
@@ -118,6 +158,7 @@ func _run() -> void:
 	_check("Legacy wallet, best, skin and daily missions load", game.wallet == 55 and game.best == 4299 and game.selected_skin == 1 and game.mission_progress == [3, 4, 5])
 	game.adventure_button.pressed.emit()
 	_check("World map offers First Light and locks the rest", game.menu_mode == "adventure_map" and not game.adventure_slots[0].disabled and game.adventure_slots[1].disabled)
+	_check_practice()
 	game.start_game(1)
 	_check("Locked levels cannot be entered directly", game.menu_mode == "adventure_map" and not game.running)
 	game.adventure_slots[0].pressed.emit()

@@ -53,6 +53,17 @@ The rendered script stages visual states and writes local progress; give it an
 isolated user-data directory to keep it apart from your own saves. The Python
 test commands above already isolate their data.
 
+## Jump straight to the boss (preview only)
+
+On the Android Preview map, choose **Practice Prism Warden**, then **Start
+Practice**. You can test all three waves immediately, even on a new save.
+Practice uses the normal chart, collisions, and controls, but never adds
+gems, mission progress, stars, unlocks, or records. Use ordinary Adventure
+for progression. This button is not exposed in release builds.
+
+For desktop QA, pass `-- --playtest` after a Godot command, or add
+`--playtest` to the Python Adventure test command.
+
 ## On a phone
 
 - Play **First Light** cold. Can a new player move one lane with a thumb on
@@ -75,7 +86,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 6 uses Android target SDK 35 and does not request internet access.
+- Preview 7 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

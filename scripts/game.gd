@@ -101,6 +101,9 @@ var title_label: Label
 var subtitle_label: Label
 var play_button: Button
 var replay_button: Button
+var practice_button: Button
+var practice_selected := false
+var practice_active := false
 var reward_button: Button
 var rewarded_continue := preload("res://scripts/rewarded_continue.gd").new()
 var pause_button: Button
@@ -280,6 +283,10 @@ func _build_ui() -> void:
 	adventure_button = _secondary_button("ADVENTURE  /  NEON DISTRICT")
 	adventure_button.pressed.connect(_open_adventure)
 	stack.add_child(adventure_button)
+	practice_button = _secondary_button("PRACTICE PRISM WARDEN")
+	practice_button.hide()
+	practice_button.pressed.connect(_show_adventure_briefing.bind(WARDEN_INDEX, true))
+	stack.add_child(practice_button)
 	adventure_back = _secondary_button("BACK")
 	adventure_back.pressed.connect(_adventure_back_pressed)
 	stack.add_child(adventure_back)
@@ -316,6 +323,8 @@ func _secondary_button(label: String) -> Button:
 	return button
 
 func _return_home() -> void:
+	practice_selected = false
+	practice_active = false
 	_reset_player_input()
 	rewarded_continue.begin_run()
 	running = false
@@ -331,6 +340,8 @@ func _return_home() -> void:
 func _open_adventure() -> void:
 	if running and not paused:
 		return
+	practice_selected = false
+	practice_active = false
 	_reset_player_input()
 	rewarded_continue.begin_run()
 	running = false
@@ -346,6 +357,7 @@ func _open_adventure() -> void:
 	mission_label.hide()
 	adventure_button.hide()
 	adventure_grid.show()
+	practice_button.visible = _boss_practice_available()
 	hud.hide()
 	hint.hide()
 	for i in range(adventure_slots.size()):
@@ -359,9 +371,15 @@ func _open_adventure() -> void:
 	_refresh_hud()
 	queue_redraw()
 
-func _show_adventure_briefing(index: int) -> void:
-	if not adventure.is_unlocked(index):
+func _boss_practice_available() -> bool:
+	return OS.is_debug_build() and (OS.has_feature("neon_playtest") or OS.get_cmdline_user_args().has("--playtest"))
+
+func _show_adventure_briefing(index: int, practice: bool = false) -> void:
+	if practice and (index != WARDEN_INDEX or not _boss_practice_available()):
 		return
+	if not practice and not adventure.is_unlocked(index):
+		return
+	practice_selected = practice
 	adventure_selection = index
 	var level: Dictionary = AdventureLevels.LEVELS[index]
 	var goals: Array = level["stars"]
@@ -374,6 +392,9 @@ func _show_adventure_briefing(index: int) -> void:
 			"CLEAN CLEAR EARNED" if adventure.clean_clears[index] else "CLEAN CLEAR STILL OPEN"]
 	_show_menu(str(level["name"]).to_upper(), "NEON DISTRICT  /  LEVEL %02d\n%s\n\n2 STARS: %d CRYSTALS   •   3 STARS: %d\n%s" %
 		[index + 1, tip, goals[0], goals[1], replay], "START LEVEL")
+	if practice:
+		subtitle_label.text = "PREVIEW PRACTICE  /  NO PROGRESS SAVED\n\n%s" % tip
+		play_button.text = "START PRACTICE"
 	menu_mode = "adventure_brief"
 	mission_label.hide()
 	shop_button.hide()
@@ -424,7 +445,7 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	mission_label.show()
 	title_label.text = heading
 	subtitle_label.text = message
-	mission_label.text = _mission_summary()
+	mission_label.text = "" if practice_active else _mission_summary()
 	skin_preview.visible = false
 	shop_button.visible = not paused
 	audio_button.visible = true
@@ -434,6 +455,7 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	pause_button.visible = false
 	reward_button.visible = false
 	replay_button.hide()
+	practice_button.hide()
 
 func _primary_action() -> void:
 	if menu_mode == "shop":
@@ -443,7 +465,7 @@ func _primary_action() -> void:
 	elif menu_mode == "adventure_map":
 		_return_home()
 	elif menu_mode == "adventure_brief":
-		start_game(adventure_selection)
+		start_game(adventure_selection, practice_selected)
 	elif menu_mode == "adventure_clear":
 		var next := adventure_index + 1
 		if next < AdventureLevels.LEVELS.size():
@@ -451,17 +473,21 @@ func _primary_action() -> void:
 		else:
 			_open_adventure()
 	elif menu_mode == "adventure_retry":
-		start_game(adventure_index)
+		start_game(adventure_index, practice_active)
 	else:
 		start_game()
 
 func _replay_cleared_level() -> void:
 	if menu_mode == "adventure_clear" and adventure_index >= 0 and not running and not paused:
-		start_game(adventure_index)
+		start_game(adventure_index, practice_active)
 
-func start_game(index: int = -1) -> void:
-	if index != -1 and not adventure.is_unlocked(index):
+func start_game(index: int = -1, practice: bool = false) -> void:
+	if practice and (index != WARDEN_INDEX or not _boss_practice_available()):
 		return
+	if not practice and index != -1 and not adventure.is_unlocked(index):
+		return
+	practice_active = practice
+	practice_selected = false
 	_reset_player_input()
 	rewarded_continue.begin_run()
 	adventure_index = index
@@ -510,7 +536,8 @@ func start_game(index: int = -1) -> void:
 	gem_rush_time = 0.0
 	next_crystal_route = 9.0
 	mission_seconds = 0.0
-	_check_daily_reset()
+	if not practice_active:
+		_check_daily_reset()
 	elapsed = 0.0
 	spawn_clock = 0.9
 	score_fraction = 0.0
@@ -533,6 +560,7 @@ func start_game(index: int = -1) -> void:
 	hint.visible = adventure_index != WARDEN_INDEX
 	hud.show()
 	replay_button.hide()
+	practice_button.hide()
 	overlay.visible = false
 	pause_button.visible = true
 	_refresh_hud()
@@ -644,9 +672,10 @@ func _process(delta: float) -> void:
 			crystals += gems
 			if adventure_index >= 0:
 				adventure_pickups += 1
-			wallet += gems
-			_advance_mission(0, 1)
-			_save_profile()
+			if not practice_active:
+				wallet += gems
+				_advance_mission(0, 1)
+				_save_profile()
 			combo += 1
 			var crystal_points := 50 * mini(combo, 5)
 			if overdrive_time > 0.0:
@@ -730,6 +759,13 @@ func _clear_adventure() -> void:
 	running = false
 	swipe.reset()
 	var rating := AdventureLevels.rating(adventure_index, adventure_pickups)
+	if practice_active:
+		_show_menu("WARDEN DOWN!", "PRACTICE  •  %d / 3 STARS\n%d CRYSTALS  •  SCORE %d\nNO PROGRESS SAVED" %
+			[rating, adventure_pickups, score], "LEVEL SELECT")
+		menu_mode = "adventure_clear"
+		_adventure_result_buttons()
+		_play_clear_cue(true, rating == 3)
+		return
 	var new_stars := adventure.record_clear(adventure_index, rating)
 	var achievements := adventure.record_result(adventure_index, score, adventure_hits == 0)
 	var bonus := new_stars * STAR_GEM_BONUS
@@ -849,10 +885,14 @@ func _end_game() -> void:
 	audio_settings.play_effect("impact")
 	_tone(150.0, 0.18)
 	if adventure_index >= 0:
-		_save_profile()
+		if not practice_active:
+			_save_profile()
 		_show_menu("RUN ENDED", "%s\n%d%% COMPLETE  •  %d CRYSTALS" %
 			[AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
 			roundi(100.0 * adventure_rows_cleared / adventure_chart.size()), adventure_pickups], "RETRY LEVEL")
+		if practice_active:
+			subtitle_label.text += "\nPRACTICE  •  NO PROGRESS SAVED"
+			play_button.text = "RETRY PRACTICE"
 		menu_mode = "adventure_retry"
 		_adventure_result_buttons()
 		return
@@ -874,8 +914,9 @@ func _refresh_hud() -> void:
 	var value := "SCORE  %06d     BEST  %06d\nGEMS  %d    BANK  %d    COMBO  x%d\nSHIELD  %d     MAGNET  %.0fs" % [score, best, crystals, wallet, mini(combo, 5), shield_charges, magnet_time]
 	if adventure_index >= 0:
 		var thresholds: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
-		value = "LEVEL %02d  •  %s\nCRYSTALS %d  /  ★★ %d  /  ★★★ %d\nSHIELD %d     MAGNET %.0fs" % [
-			adventure_index + 1, AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
+		var mode_label := "PRACTICE" if practice_active else "LEVEL %02d" % (adventure_index + 1)
+		value = "%s  •  %s\nCRYSTALS %d  /  ★★ %d  /  ★★★ %d\nSHIELD %d     MAGNET %.0fs" % [
+			mode_label, AdventureLevels.LEVELS[adventure_index]["name"].to_upper(),
 			adventure_pickups, thresholds[0], thresholds[1], shield_charges, magnet_time]
 	if overdrive_time > 0.0:
 		value += "  |  2X %.0fs" % ceilf(overdrive_time)
@@ -1317,6 +1358,8 @@ func _check_daily_reset() -> void:
 		_save_profile()
 
 func _advance_mission(index: int, amount: int) -> void:
+	if practice_active:
+		return
 	_check_daily_reset()
 	if mission_claimed[index]:
 		return

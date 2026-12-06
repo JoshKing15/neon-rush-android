@@ -36,6 +36,11 @@ func _run() -> void:
 	game.audio_settings.close_settings()
 	game.adventure_button.pressed.emit()
 	await _capture("02_level_select")
+	var practice: bool = game._boss_practice_available()
+	if practice:
+		game.practice_button.pressed.emit()
+		await _capture("10_warden_practice_briefing")
+		game.adventure_back.pressed.emit()
 	game.adventure_slots[0].pressed.emit()
 	await _capture("03_first_light_briefing")
 	game.play_button.pressed.emit()
@@ -53,9 +58,10 @@ func _run() -> void:
 		quit(1)
 		return
 	await _capture("09_first_light_clear")
-	for i in range(9):
-		game.adventure.record_clear(i, 2)
-	game.start_game(9)
+	if not practice:
+		for i in range(9):
+			game.adventure.record_clear(i, 2)
+	game.start_game(9, practice)
 	for phase in range(3):
 		for frame in range(500):
 			if game._warden_cue_active() and game.adventure_phase == phase:
@@ -80,4 +86,4 @@ func _run() -> void:
 	for frame in range(35):
 		game._process(0.05)
 	await _capture("06_warden_down")
-	quit(0 if count == 13 and game.menu_mode == "adventure_clear" else 1)
+	quit(0 if count == (14 if practice else 13) and game.menu_mode == "adventure_clear" else 1)
