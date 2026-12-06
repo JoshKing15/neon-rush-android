@@ -58,6 +58,18 @@ func _run() -> void:
 		quit(1)
 		return
 	await _capture("09_first_light_clear")
+	game.start_game(1)
+	# Stage the numbered markers in the real renderer. The Adventure suite
+	# separately plays the entire bonus route without any invulnerability.
+	for frame in range(500):
+		if game.trail_spawned == 3:
+			break
+		game.invulnerable = 1.0
+		game._process(0.05)
+	for frame in range(10):
+		game.invulnerable = 1.0
+		game._process(0.05)
+	await _capture("12_crystal_street_trail")
 	if not practice:
 		for i in range(9):
 			game.adventure.record_clear(i, 2)
@@ -95,4 +107,4 @@ func _run() -> void:
 	for frame in range(35):
 		game._process(0.05)
 	await _capture("06_warden_down")
-	quit(0 if count == (17 if practice else 16) and game.menu_mode == "adventure_clear" else 1)
+	quit(0 if count == (18 if practice else 17) and game.menu_mode == "adventure_clear" else 1)

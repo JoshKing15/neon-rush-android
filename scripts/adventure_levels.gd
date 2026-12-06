@@ -1,6 +1,6 @@
 extends RefCounted
 ## Neon District charts. Each entry is a row read left to right:
-## . clear, C crystal, X block, M moving block, L laser, S shield, G magnet.
+## . clear, C crystal, X block, M moving block, L laser, S shield, G magnet, T bonus trail token.
 ## Movers land in the marked lane well before the hit line. Lasers occupy only
 ## marked lanes. All approaches share a minimum time between rows.
 
@@ -12,8 +12,8 @@ const LEVELS := [
 		["Wake Up", ".C. X.C C.X .CX X.C X.C XC. XC. .CX .CX"],
 		["Find Your Rhythm", "C.X C.X .CX X.C X.C .CX C.X .CX X.C .C."],
 	]},
-	{"name": "Crystal Street", "tip": "Follow crystal trails through the side streets.", "speed": 350.0, "gap": 235.0, "stars": [13, 22], "sections": [
-		["Gold Route", "C.X C.X CCX .CX XCC X.C .CC XC. CX. C.X .CX X.C"],
+	{"name": "Crystal Street", "tip": "Optional: follow the three numbered gold rings for +600 points.", "speed": 350.0, "gap": 235.0, "stars": [13, 22], "sections": [
+		["Gold Route", "C.X C.X CCX .CX XCC X.C .CC XC. CX. CTX TCX XTC"],
 		["Cross Town", "X.C .CC .CX CX. C.X .CX XCC XC. CCX C.X .CX X.C XCC .C."],
 	]},
 	{"name": "Neon Traffic", "tip": "Read the next two rows. Double blocks leave one safe lane.", "speed": 400.0, "gap": 240.0, "stars": [13, 23], "sections": [

@@ -17,7 +17,7 @@ func _check(label: String, ok: bool) -> void:
 	if not ok:
 		failures.append(label)
 
-func _best_route(chart: Array[Dictionary]) -> Array[int]:
+func _best_route(chart: Array[Dictionary], trail_mode: int = 0) -> Array[int]:
 	# Dynamic programming over adjacent-lane moves. Never depends on a boost.
 	var paths := {1: {"score": 0, "route": []}}
 	for row in chart:
@@ -27,9 +27,11 @@ func _best_route(chart: Array[Dictionary]) -> Array[int]:
 		var next := {}
 		for lane in range(3):
 			var cell := cells.substr(lane, 1)
-			if BLOCKING.contains(cell):
+			if BLOCKING.contains(cell) or (trail_mode < 0 and cell == "T"):
 				continue
-			if not ".CSG".contains(cell):
+			if trail_mode > 0 and cells.contains("T") and cell != "T":
+				continue
+			if not ".CSGT".contains(cell):
 				return []
 			for old in paths:
 				if absi(lane - old) > 1:
@@ -160,6 +162,32 @@ func _check_crash_coaching() -> void:
 	game._end_game()
 	_check("A result without hazard data shows no guessed cause", not "HIT A " in game.subtitle_label.text)
 
+func _check_crystal_street_trail() -> void:
+	var chart := LEVELS.chart(1)
+	var safe := _best_route(chart, -1)
+	var chase := _best_route(chart, 1)
+	_check("Crystal Street has adjacent routes with and without the optional rings", safe.size() == chart.size() and chase.size() == chart.size())
+	if safe.is_empty() or chase.is_empty():
+		return
+	_check("Skipping all rings still gives a clean three-star clear", _exercise(1, safe, 0.05) and game.trail_collected == 0 and game.trail_missed)
+	for dt in [0.05, 1.0 / 60.0]:
+		_exercise(1, chase, dt)
+		_check("All three rings are reachable in order at %dHz" % roundi(1.0 / dt),
+			game.menu_mode == "adventure_clear" and game.adventure_hits == 0 and game.trail_collected == 3 and not game.trail_missed and "BONUS TRAIL +600" in game.subtitle_label.text)
+	game.replay_button.pressed.emit()
+	_check("Replay resets the bonus trail", game.running and game.adventure_index == 1 and game.trail_collected == 0 and not game.trail_missed)
+	var original_score: int = game.score
+	var original_wallet: int = game.wallet
+	var original_gems: int = game.adventure_pickups
+	for ring in [1, 2, 3, 3]:
+		game._collect_bonus_token({"lane": 1, "trail_number": ring})
+	_check("Three rings award 600 score exactly once without minting gems or crystals",
+		game.score == original_score + 600 and game.wallet == original_wallet and game.adventure_pickups == original_gems)
+	game.start_game(1)
+	game._collect_bonus_token({"lane": 1, "trail_number": 2})
+	game._collect_bonus_token({"lane": 1, "trail_number": 1})
+	_check("A skipped ring cannot be rescued by a later pickup", game.trail_missed and game.trail_collected == 0 and game.score == 0)
+
 func _run() -> void:
 	var report_path := ""
 	for arg in OS.get_cmdline_user_args():
@@ -265,6 +293,8 @@ func _run() -> void:
 	game.play_button.pressed.emit()
 	_check("Retry restores boss armor without a fake clear", game.warden_broken == 0 and not game.warden_finishing and game.running and game.adventure_index == 9)
 	game._open_adventure()
+	_check_crystal_street_trail()
+	game._return_home()
 	var restored = GAME.instantiate()
 	root.add_child(restored)
 	await process_frame

@@ -20,7 +20,7 @@ Endless** continues to use the original random generation and high score.
 | Stage | Gameplay hook |
 | --- | --- |
 | 1. First Light | A safe centre crystal, then follow gold through single blocks |
-| 2. Crystal Street | More pickups and routes with room to miss a gem |
+| 2. Crystal Street | Three optional numbered rings for +600 score; never needed for stars |
 | 3. Neon Traffic | Learn to read a one-lane opening before the next row |
 | 4. Shield Circuit | Optional shield pickups before tighter runs |
 | 5. Moving Shadows | Orange movers slide into their clearly marked landing lane |
@@ -88,7 +88,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 8 uses Android target SDK 35 and does not request internet access.
+- Preview 9 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

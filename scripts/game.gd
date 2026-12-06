@@ -110,6 +110,12 @@ var pause_button: Button
 const AdventureLevels := preload("res://scripts/adventure_levels.gd")
 const AdventureProgress := preload("res://scripts/adventure_progress.gd")
 const STAR_GEM_BONUS := 3
+const CRYSTAL_STREET_INDEX := 1
+const TRAIL_TOKEN_COUNT := 3
+const TRAIL_BONUS := 600
+var trail_spawned := 0
+var trail_collected := 0
+var trail_missed := false
 const LASER_COLOR := Color("f368ff")
 const MOVER_COLOR := Color("ff9a56")
 const MOVER_SETTLED_Y := 350.0
@@ -497,6 +503,9 @@ func start_game(index: int = -1, practice: bool = false) -> void:
 	adventure_hits = 0
 	adventure_track.clear()
 	adventure_chart.clear()
+	trail_spawned = 0
+	trail_collected = 0
+	trail_missed = false
 	adventure_section = ""
 	adventure_phase = -1
 	adventure_cue_until = 0.0
@@ -667,6 +676,16 @@ func _process(delta: float) -> void:
 			_tone(820.0, 0.12)
 			objects.remove_at(i)
 			continue
+		if obj["kind"] == "trail":
+			if crosses and dx <= HIT_X:
+				_collect_bonus_token(obj)
+				objects.remove_at(i)
+			elif next_y > PLAYER_Y + HIT_Y:
+				trail_missed = true
+				objects.remove_at(i)
+			else:
+				objects[i] = obj
+			continue
 		if crosses and obj["kind"] == "crystal" and (dx <= HIT_X or (magnet_time > 0.0 and dx <= 145.0)):
 			var gems := 2 if gem_rush_time > 0.0 else 1
 			crystals += gems
@@ -737,9 +756,29 @@ func _advance_adventure_chart(dt: float) -> void:
 	var cells: String = row["cells"]
 	for n in range(3):
 		var marker := cells.substr(n, 1)
-		var kind: String = {"X": "block", "M": "mover", "L": "laser", "C": "crystal", "S": "shield", "G": "magnet"}.get(marker, "")
+		var kind: String = {"X": "block", "M": "mover", "L": "laser", "C": "crystal", "S": "shield", "G": "magnet", "T": "trail"}.get(marker, "")
 		if not kind.is_empty():
-			objects.append({"lane": n, "y": -55.0, "kind": kind, "near": false, "route": marker == "C", "row": adventure_row})
+			var obj := {"lane": n, "y": -55.0, "kind": kind, "near": false, "route": marker == "C", "row": adventure_row}
+			if marker == "T":
+				trail_spawned += 1
+				obj["trail_number"] = trail_spawned
+			objects.append(obj)
+
+func _collect_bonus_token(obj: Dictionary) -> void:
+	# Bonus tokens are independent of gems, missions, stars, the magnet, and
+	# campaign unlocks. Missing an early ring never awards a partial bonus.
+	if trail_missed or trail_collected >= TRAIL_TOKEN_COUNT:
+		return
+	if int(obj["trail_number"]) != trail_collected + 1:
+		trail_missed = true
+		return
+	trail_collected += 1
+	var complete := trail_collected == TRAIL_TOKEN_COUNT
+	_burst(Vector2(LANES[int(obj["lane"])], PLAYER_Y), GOLD, 24 if complete else 8)
+	_tone(560.0 + 165.0 * trail_collected, 0.19 if complete else 0.09)
+	if complete:
+		score += TRAIL_BONUS
+		_feedback("TRAIL COMPLETE +%d" % TRAIL_BONUS)
 
 func _update_warden_armor() -> void:
 	# Count cleared rows, not spawned rows. The next wave can already be
@@ -782,6 +821,8 @@ func _clear_adventure() -> void:
 		"%s  •  %d / 3 STARS\n%d CRYSTALS  •  +%d STAR BONUS\n%s\nSCORE %d  •  %s\n%s" %
 		[level_name.to_upper(), rating, adventure_pickups, bonus, improvement, score, record, clean_line],
 		"LEVEL SELECT" if last_level else "NEXT LEVEL")
+	if adventure_index == CRYSTAL_STREET_INDEX:
+		subtitle_label.text += "\n" + ("BONUS TRAIL +%d POINTS" % TRAIL_BONUS if trail_collected == TRAIL_TOKEN_COUNT else "BONUS TRAIL: CHASE ALL THREE RINGS")
 	menu_mode = "adventure_clear"
 	_adventure_result_buttons()
 	_play_clear_cue(last_level, rating == 3)
@@ -1213,6 +1254,13 @@ func _draw() -> void:
 			draw_circle(p, 23.0, Color(tint.r, tint.g, tint.b, 0.18))
 			draw_arc(p, 17.0, 0.0, TAU, 24, tint, 4.0)
 			draw_line(p + Vector2(-8, 0), p + Vector2(8, 0), tint, 3.0)
+		elif obj["kind"] == "trail":
+			var ring := GOLD if not trail_missed else Color("a68b6d")
+			draw_circle(p, 27.0, Color("21152d"), true, -1.0, true)
+			draw_arc(p, 26.0, 0.0, TAU, 32, ring, 3.0, true)
+			draw_arc(p, 21.0, 0.0, TAU, 32, Color(ring, 0.5), 1.0, true)
+			draw_string(ThemeDB.fallback_font, p + Vector2(-22.0, 8.0), str(obj["trail_number"]),
+				HORIZONTAL_ALIGNMENT_CENTER, 44, 21, ring)
 		elif obj["kind"] == "laser":
 			var warn := p.y < PLAYER_Y - 135.0
 			var beam := LASER_COLOR if not warn else Color("c85bd1")
@@ -1274,6 +1322,18 @@ func _draw() -> void:
 
 	if running and adventure_index == WARDEN_INDEX:
 		_draw_warden_armor()
+	if running and adventure_index == CRYSTAL_STREET_INDEX:
+		_draw_bonus_trail_status()
+
+func _draw_bonus_trail_status() -> void:
+	var caption := "OPTIONAL BONUS TRAIL   %d / %d" % [trail_collected, TRAIL_TOKEN_COUNT]
+	if trail_missed:
+		caption = "BONUS TRAIL MISSED  •  KEEP GOING"
+	elif trail_collected == TRAIL_TOKEN_COUNT:
+		caption = "BONUS TRAIL COMPLETE  +%d POINTS" % TRAIL_BONUS
+	draw_rect(Rect2(55, 829, 370, 25), Color("101226"))
+	draw_string(ThemeDB.fallback_font, Vector2(55, 847), caption, HORIZONTAL_ALIGNMENT_CENTER, 370, 15,
+		Color("b5a2b9") if trail_missed else GOLD)
 
 func _draw_warden_armor() -> void:
 	var panel := Rect2(55, 801, 370, 53)
