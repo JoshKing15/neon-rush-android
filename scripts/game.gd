@@ -100,6 +100,7 @@ var overlay: PanelContainer
 var title_label: Label
 var subtitle_label: Label
 var play_button: Button
+var replay_button: Button
 var reward_button: Button
 var rewarded_continue := preload("res://scripts/rewarded_continue.gd").new()
 var pause_button: Button
@@ -264,6 +265,11 @@ func _build_ui() -> void:
 	layer.move_child(menu_visuals, 0)
 	menu_visuals.bind(overlay, title_label, hud, subtitle_label, mission_label,
 		play_button, shop_button, next_skin_button)
+	replay_button = _secondary_button("REPLAY LEVEL")
+	replay_button.hide()
+	replay_button.pressed.connect(_replay_cleared_level)
+	stack.add_child(replay_button)
+	stack.move_child(replay_button, play_button.get_index() + 1)
 	audio_button = Button.new()
 	audio_button.text = "SETTINGS  /  AUDIO & TOUCH"
 	audio_button.custom_minimum_size.y = 42
@@ -427,6 +433,7 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	overlay.visible = true
 	pause_button.visible = false
 	reward_button.visible = false
+	replay_button.hide()
 
 func _primary_action() -> void:
 	if menu_mode == "shop":
@@ -447,6 +454,10 @@ func _primary_action() -> void:
 		start_game(adventure_index)
 	else:
 		start_game()
+
+func _replay_cleared_level() -> void:
+	if menu_mode == "adventure_clear" and adventure_index >= 0 and not running and not paused:
+		start_game(adventure_index)
 
 func start_game(index: int = -1) -> void:
 	if index != -1 and not adventure.is_unlocked(index):
@@ -521,6 +532,7 @@ func start_game(index: int = -1) -> void:
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hint.visible = adventure_index != WARDEN_INDEX
 	hud.show()
+	replay_button.hide()
 	overlay.visible = false
 	pause_button.visible = true
 	_refresh_hud()
@@ -757,6 +769,7 @@ func _adventure_result_buttons() -> void:
 	adventure_button.hide()
 	adventure_back.visible = play_button.text != "LEVEL SELECT"
 	adventure_back.text = "LEVEL SELECT"
+	replay_button.visible = menu_mode == "adventure_clear"
 
 func _swept_hit(x0: float, x1: float, y0: float, y1: float, block_x: float) -> bool:
 	if y1 < PLAYER_Y - HIT_Y or y0 > PLAYER_Y + HIT_Y:

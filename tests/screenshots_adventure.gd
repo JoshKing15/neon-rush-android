@@ -42,6 +42,17 @@ func _run() -> void:
 	for i in range(45):
 		game._process(0.05)
 	await _capture("04_first_light")
+	# First Light is safe in the middle. Complete it for a genuine result with
+	# fewer than three stars and a visible target for the next replay.
+	for frame in range(500):
+		if not game.running:
+			break
+		game._process(0.05)
+	if game.menu_mode != "adventure_clear":
+		printerr("Did not reach First Light results")
+		quit(1)
+		return
+	await _capture("09_first_light_clear")
 	for i in range(9):
 		game.adventure.record_clear(i, 2)
 	game.start_game(9)
@@ -69,4 +80,4 @@ func _run() -> void:
 	for frame in range(35):
 		game._process(0.05)
 	await _capture("06_warden_down")
-	quit(0 if count == 12 and game.menu_mode == "adventure_clear" else 1)
+	quit(0 if count == 13 and game.menu_mode == "adventure_clear" else 1)

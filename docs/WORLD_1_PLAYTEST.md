@@ -8,7 +8,8 @@ Esc or Android Back pauses a run or backs out of the current menu. Use the
 Pause button to return to the level map. Level clears play a short rising cue
 when arcade tones are on.
 Levels clear when the last row passes the player. Crystals award up to three
-stars and open the next level. Level select lets you replay a stage. Replays
+stars and open the next level. Use Replay Level on a clear result to restart
+without returning to the map, or pick a stage in Level Select. Replays
 can earn a bonus for a newly earned star, not a star already recorded. Each
 course also keeps a separate personal best and a **Clean Clear** badge for
 finishing without taking a hit, even a shielded hit. **Play
@@ -74,7 +75,7 @@ use **Godot 4.5.1** with its matching export templates, enable the Java and
 Android SDK paths in editor settings, and import the project. Export a **debug
 APK** (ARM64/ARMv7) from the **Android Preview** preset:
 
-- Preview 5 uses Android target SDK 35 and does not request internet access.
+- Preview 6 uses Android target SDK 35 and does not request internet access.
 - The APK signature and ZIP alignment were checked with Android Build Tools.
   Both bundled ARM64 native libraries have 16 KB ELF load alignment.
 - Android launch, touch, audio and performance still need a handset playtest.

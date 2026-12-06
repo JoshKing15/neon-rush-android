@@ -185,8 +185,9 @@ func _run() -> void:
 	var prior_level_best: int = game.adventure.scores[0]
 	var weaker: Dictionary = game.adventure.record_result(0, 1, false)
 	_check("A worse replay cannot remove records or clean badges", not weaker["record"] and game.adventure.scores[0] == prior_level_best and game.adventure.clean_clears[0])
-	_check("Boss clear returns to the complete world map", game.play_button.text == "LEVEL SELECT")
-	game.start_game(9)
+	_check("Boss clear keeps Level Select primary and has direct replay",
+		game.play_button.text == "LEVEL SELECT" and game.replay_button.visible and not game.adventure_back.visible)
+	game.replay_button.pressed.emit()
 	_check("Boss rematch starts with all three plates restored", game.warden_broken == 0 and not game.warden_finishing and game.warden_break_left == 0.0)
 	game.adventure_rows_cleared = 14
 	game._update_warden_armor()

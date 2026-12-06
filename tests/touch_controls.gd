@@ -135,6 +135,43 @@ func _run() -> void:
 	_check("System Back exits the level briefing to the map", game.menu_mode == "adventure_map")
 	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	_check("System Back exits the map to Home", game.menu_mode == "main" and game.title_label.text == "NEON RUSH")
+	game.start_game(0)
+	game.adventure_pickups = 16
+	game._clear_adventure()
+	await process_frame
+	_check("Clear offers replay with Next Level still primary", game.replay_button.is_visible_in_tree() and game.play_button.text == "NEXT LEVEL")
+	_check("Replay and Level Select have separate tap targets",
+		not game.replay_button.get_global_rect().intersects(game.adventure_back.get_global_rect()))
+	var replay_center: Vector2 = game.replay_button.get_global_rect().get_center()
+	var stars_before_replay: int = game.adventure.stars[0]
+	var wallet_before_replay: int = game.wallet
+	_touch(0, replay_center)
+	_mouse(replay_center, MOUSE_BUTTON_LEFT, true, true)
+	_mouse(replay_center, MOUSE_BUTTON_LEFT, false, true)
+	_touch(0, replay_center, false)
+	_check("A tap on Replay starts the same level at the center",
+		game.running and game.adventure_index == 0 and game.lane == 1 and game.adventure_pickups == 0)
+	_check("Starting a replay does not spend gems or reset stars",
+		game.wallet == wallet_before_replay and game.adventure.stars[0] == stars_before_replay)
+	game._end_game()
+	await process_frame
+	_check("Failure keeps one Retry Level button rather than duplicate actions",
+		game.play_button.text == "RETRY LEVEL" and not game.replay_button.is_visible_in_tree())
+	game._replay_cleared_level()
+	_check("The hidden replay action cannot start a failed run", not game.running and game.menu_mode == "adventure_retry")
+	game.play_button.pressed.emit()
+	game._clear_adventure()
+	await process_frame
+	game.replay_button.grab_focus()
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
+	enter.pressed = false
+	root.push_input(enter, true)
+	_check("Enter activates a focused Replay Level button", game.running and game.adventure_index == 0)
+	game._return_home()
+	_check("Home hides the replay action", not game.replay_button.is_visible_in_tree())
 	var restored = GAME.instantiate()
 	root.add_child(restored)
 	await process_frame
