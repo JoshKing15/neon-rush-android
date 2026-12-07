@@ -1,6 +1,30 @@
 extends SceneTree
 const GAME := preload("res://scenes/main.tscn")
 const Provider := preload("res://scripts/rewarded_ad_provider.gd")
+const AndroidTestProvider := preload("res://scripts/android_rewarded_test_provider.gd")
+
+class FakeNativeBridge extends RefCounted:
+	var ready := false
+	var available_result := PackedInt32Array()
+	var request_id := 0
+	var opened := 0
+	func isRewardReady() -> bool:
+		return ready
+	func showReward(token: int) -> bool:
+		if not ready:
+			return false
+		ready = false
+		request_id = token
+		return true
+	func takeCompletion() -> PackedInt32Array:
+		var result := available_result
+		available_result = PackedInt32Array()
+		return result
+	func openTestAdsOptions() -> void:
+		opened += 1
+	func getPrivacyStatus() -> int:
+		return 2
+
 
 class FakeProvider extends Provider:
 	var online := true
@@ -25,6 +49,49 @@ func _check(label: String, ok: bool) -> void:
 	checks.append({"name": label, "passed": ok})
 	if not ok:
 		failures.append(label)
+
+func _check_native_adapter(game: Node) -> void:
+	var adapter := AndroidTestProvider.new()
+	_check("Test adapter without a native bridge never exposes an ad", not adapter.is_ready() and not adapter.show_rewarded(1))
+	var bridge := FakeNativeBridge.new()
+	adapter.bind(bridge)
+	game.rewarded_continue.set_provider(adapter)
+	game.start_game()
+	game._end_game()
+	_check("Unavailable native test ad never disables normal Retry", not game.reward_button.visible and not game.play_button.disabled)
+	adapter.open_options()
+	_check("Privacy entry invokes the bridge without requesting a reward", bridge.opened == 1 and adapter.privacy_status() == 2 and bridge.request_id == 0)
+	bridge.ready = true
+	adapter.poll()
+	_check("Readiness from native only exposes the opted-in second chance", game.reward_button.visible and game.game_over)
+	game.reward_button.pressed.emit()
+	_check("The native request carries the current attempt token", bridge.request_id > 0 and not game.reward_button.visible and not game.play_button.disabled)
+	bridge.available_result = PackedInt32Array([bridge.request_id, 4])
+	adapter.poll()
+	_check("Malformed native result cannot award a continue", game.game_over and not game.continued)
+	bridge.available_result = PackedInt32Array([bridge.request_id, 0])
+	adapter.poll()
+	_check("Native dismissal without earning preserves Retry", game.game_over and not game.continued and not game.play_button.disabled)
+	bridge.ready = true
+	adapter.poll()
+	game.reward_button.pressed.emit()
+	var previous := bridge.request_id
+	game.play_button.pressed.emit()
+	game._end_game()
+	bridge.available_result = PackedInt32Array([previous, 1])
+	adapter.poll()
+	_check("Retry makes a late native reward stale", game.game_over and not game.continued)
+	bridge.ready = true
+	adapter.poll()
+	game.reward_button.pressed.emit()
+	bridge.available_result = PackedInt32Array([bridge.request_id, 1])
+	adapter.poll()
+	_check("A native earned result grants one continue to this attempt", game.running and game.continued)
+	game._end_game()
+	bridge.available_result = PackedInt32Array([bridge.request_id, 1])
+	bridge.ready = true
+	adapter.poll()
+	_check("Native duplicate and later readiness cannot grant twice", game.game_over and not game.reward_button.visible)
 
 func _run() -> void:
 	var report_path := ""
@@ -75,6 +142,7 @@ func _run() -> void:
 	game.start_game(0)
 	game._end_game()
 	_check("Adventure never displays an ad continue", not game.reward_button.visible and not game.rewarded_continue.request())
+	_check_native_adapter(game)
 	file.store_string(JSON.stringify({"runs_completed": 1, "checks": checks, "passed": checks.size() - failures.size(), "failed": failures.size(), "invariant_failures": failures}, "  "))
 	file.close()
 	quit(0 if failures.is_empty() else 1)

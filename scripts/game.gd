@@ -105,6 +105,9 @@ var practice_button: Button
 var practice_selected := false
 var practice_active := false
 var reward_button: Button
+const AndroidRewardedTestProvider := preload("res://scripts/android_rewarded_test_provider.gd")
+var android_test_provider: AndroidRewardedTestProvider
+var ad_options_button: Button
 var rewarded_continue := preload("res://scripts/rewarded_continue.gd").new()
 var pause_button: Button
 const AdventureLevels := preload("res://scripts/adventure_levels.gd")
@@ -161,9 +164,22 @@ func _ready() -> void:
 	_load_best()
 	_load_profile()
 	_build_ui()
+	_setup_test_ads()
 	_setup_audio()
 	audio_settings.play_level(1)
 	_return_home()
+
+func _setup_test_ads() -> void:
+	if not OS.has_feature("neon_test_ads") or not OS.is_debug_build() or not Engine.has_singleton("NeonRewardedTest"):
+		return
+	android_test_provider = AndroidRewardedTestProvider.new()
+	android_test_provider.bind(Engine.get_singleton("NeonRewardedTest"))
+	rewarded_continue.set_provider(android_test_provider)
+	reward_button.text = "WATCH TEST AD  •  CONTINUE"
+	ad_options_button = _secondary_button("ENABLE TEST ADS")
+	ad_options_button.pressed.connect(android_test_provider.open_options)
+	audio_settings.content.add_child(ad_options_button)
+	audio_settings.content.move_child(ad_options_button, audio_settings.content.get_child_count() - 2)
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -576,6 +592,11 @@ func start_game(index: int = -1, practice: bool = false) -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	if android_test_provider != null:
+		android_test_provider.poll()
+		var privacy_status := android_test_provider.privacy_status()
+		ad_options_button.disabled = privacy_status == 1
+		ad_options_button.text = "AD PRIVACY OPTIONS" if privacy_status == 2 else "ENABLE / RETRY TEST ADS"
 	if not running or paused:
 		return
 

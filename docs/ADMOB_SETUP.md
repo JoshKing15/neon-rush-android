@@ -1,6 +1,6 @@
 # AdMob integration plan (no ads active)
 
-The current game has **no advertising SDK**, no AdMob app ID, and no live or test advertising. The rewarded-continue button stays hidden until a genuine provider has a ready ad. It never displays during a run. The automated test uses a fake provider only and does not request or render any ad.
+The ordinary offline preview has **no advertising SDK**, no AdMob app ID, and no live or test advertising. The rewarded-continue button stays hidden until a genuine provider has a ready ad. It never displays during a run. The automated test uses a fake provider only and does not request or render any ad.
 
 ## Architecture
 - Start with **rewarded ads**: one optional ad after a game over in exchange for a single continue.
@@ -36,3 +36,45 @@ Never commit store signing keys, API secrets or credentials.
 - [Godot 4.4 Android export](https://docs.godotengine.org/en/4.4/tutorials/export/exporting_for_android.html)
 - [Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
 - [16 KB Android page sizes](https://developer.android.com/guide/practices/page-sizes)
+
+## Isolated Android demo build
+
+The ordinary **Android Preview** still has no ads SDK, internet permission, or
+ad entry in Settings. A separate **Android Test Ads** APK can be staged with
+Godot 4.5.1, its official Android source template, an Android SDK, JDK 17 and
+Gradle. It uses the debug-only package `com.joshking15.neonrush.testads`, a
+separate save, and Google's sample app and rewarded unit. It must not be
+uploaded to Play or used as a production ads setup. No account or app ID from
+Neon Rush is used.
+
+```sh
+python3 tools/build_android_test_ads.py \
+  --godot /absolute/path/to/godot \
+  --android-template /absolute/path/to/android_source.zip \
+  --stage /absolute/path/to/new/staging-directory \
+  --output /absolute/path/to/Neon-Rush-Test-Ads.apk
+```
+
+The tester can launch the game offline and play normally. To allow the demo ad
+request, choose **Settings / Audio & Touch → Enable / Retry Test Ads** while
+online. The test bridge checks consent through UMP; without permission or a
+ready demo, it does not offer a continue. If UMP requires a privacy-options
+entry point, the same button opens it instead. With a demo ready, **Watch Test
+Ad • Continue** can appear after an Endless crash. It must never appear
+during gameplay or in Adventure. Test ad behavior doesn't prove that a real
+privacy message, consent policy, or live ads will work.
+
+### Before any production decision, on real Android
+
+1. Install alongside the ordinary Preview and confirm saves are separate.
+2. Time **Retry** while offline, with consent declined/unavailable, and while
+   a test ad is still loading. It must work immediately in all cases.
+3. Dismiss a test ad before the reward: no continue. Complete a test ad:
+   exactly one continue, after the ad closes. Crash again: no second continue.
+4. Restart the app or the run while pending; delayed callbacks must not
+   affect a later run. Verify privacy options where UMP says they're required.
+5. Verify no ad appears in Adventure. Record phone model, Android version,
+   and the exact message if consent, loading, display, or install fails.
+
+Reference: [Google rewarded Android ads](https://developers.google.com/admob/android/rewarded)
+and [Google UMP](https://developers.google.com/admob/android/privacy).
