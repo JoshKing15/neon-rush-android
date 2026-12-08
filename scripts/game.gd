@@ -81,6 +81,9 @@ var overdrive_time := 0.0
 var phase_time := 0.0
 var gem_rush_time := 0.0
 var next_crystal_route := 9.0
+const PrismGates := preload("res://scripts/prism_gates.gd")
+const GATE_TINT := Color("74edff")
+var prism_gate := PrismGates.new()
 var mission_day := ""
 var mission_progress: Array[int] = [0, 0, 0]
 var mission_claimed: Array[bool] = [false, false, false]
@@ -560,6 +563,7 @@ func start_game(index: int = -1, practice: bool = false) -> void:
 	phase_time = 0.0
 	gem_rush_time = 0.0
 	next_crystal_route = 9.0
+	prism_gate.reset()
 	mission_seconds = 0.0
 	if not practice_active:
 		_check_daily_reset()
@@ -635,12 +639,12 @@ func _process(delta: float) -> void:
 		score_fraction -= float(gained)
 
 	if adventure_index < 0:
-		# Keep Endless generation and its RNG sequence unchanged.
+		# Endless remains uncapped; optional gates do not change the speed curve.
 		speed = minf(680.0, 270.0 + elapsed * 7.0)
 		spawn_clock -= dt
 		if spawn_clock <= 0.0:
-			_spawn_row()
-			spawn_clock = ROW_GAP / speed
+			var was_gate_row := _spawn_row()
+			spawn_clock = maxf(ROW_GAP / speed, PrismGates.MIN_ROW_GAP) if was_gate_row else ROW_GAP / speed
 		powerup_clock -= dt
 		if powerup_clock <= 0.0:
 			_spawn_powerup()
@@ -696,6 +700,21 @@ func _process(delta: float) -> void:
 			audio_settings.play_effect("pickup")
 			_tone(820.0, 0.12)
 			objects.remove_at(i)
+			continue
+		if obj["kind"] == "prism_gate":
+			if crosses and dx <= HIT_X:
+				var bonus := prism_gate.touch(obj, elapsed)
+				if bonus > 0:
+					score += bonus
+					_burst(Vector2(player_x, PLAYER_Y), GATE_TINT, 24)
+					_feedback("PRISM GATE +%d" % bonus)
+					audio_settings.play_effect("pickup")
+				objects.remove_at(i)
+			elif next_y > PLAYER_Y + HIT_Y:
+				prism_gate.miss(obj, elapsed)
+				objects.remove_at(i)
+			else:
+				objects[i] = obj
 			continue
 		if obj["kind"] == "trail":
 			if crosses and dx <= HIT_X:
@@ -879,7 +898,11 @@ func _swept_hit(x0: float, x1: float, y0: float, y1: float, block_x: float) -> b
 	var xb := lerpf(x0, x1, leave)
 	return minf(xa, xb) <= block_x + HIT_X and maxf(xa, xb) >= block_x - HIT_X
 
-func _spawn_row() -> void:
+func _spawn_row() -> bool:
+	if queued_rows.is_empty():
+		var gate_rows := prism_gate.start_if_due(elapsed)
+		if not gate_rows.is_empty():
+			queued_rows.assign(gate_rows)
 	if queued_rows.is_empty() and elapsed >= next_crystal_route:
 		var route: Array = CRYSTAL_ROUTES[rng.randi_range(0, CRYSTAL_ROUTES.size() - 1)]
 		queued_rows.assign(route)
@@ -902,6 +925,9 @@ func _spawn_row() -> void:
 			for row in selected:
 				queued_rows.append(row)
 	var row: String = queued_rows.pop_front()
+	var is_gate_row := prism_gate.pending_rows > 0
+	if is_gate_row:
+		prism_gate.pending_rows -= 1
 	var safe: Array[int] = []
 	for n in range(3):
 		if row.substr(n, 1) != "X":
@@ -915,7 +941,9 @@ func _spawn_row() -> void:
 			reachable.append(n)
 	if not reachable.is_empty():
 		last_safe_lane = reachable[rng.randi_range(0, reachable.size() - 1)]
-	if row.contains("R"):
+	if row.contains("Q"):
+		objects.append(prism_gate.spawn_token(row.find("Q")))
+	elif row.contains("R"):
 		objects.append({"lane": row.find("R"), "y": -55.0, "kind": "crystal", "route": true})
 	elif not safe.is_empty():
 		var crystal_lane: int = safe[rng.randi_range(0, safe.size() - 1)]
@@ -923,6 +951,7 @@ func _spawn_row() -> void:
 			crystal_lane = row.find("C")
 		if rng.randf() < 0.75:
 			objects.append({"lane": crystal_lane, "y": -55.0, "kind": "crystal"})
+	return is_gate_row
 
 func _pattern_reachable(pattern: Array, initial_lane: int) -> bool:
 	var reachable: Array[int] = [initial_lane]
@@ -980,8 +1009,10 @@ func _end_game() -> void:
 	elif score == previous_best:
 		comparison = "PERSONAL BEST MATCHED"
 	_save_profile()
-	_show_menu("GAME OVER", "SCORE %d   BEST %d\n%s\nRUN CRYSTALS %d  BANK %d" %
-		[score, best, comparison, crystals, wallet], "RETRY")
+	var summary := "SCORE %d   BEST %d\n%s\nRUN CRYSTALS %d  BANK %d" % [score, best, comparison, crystals, wallet]
+	if prism_gate.completed > 0:
+		summary += "\nPRISM GATES CLEARED  %d" % prism_gate.completed
+	_show_menu("GAME OVER", summary, "RETRY")
 	rewarded_continue.set_eligible(not continued)
 	play_button.disabled = false
 
@@ -1275,6 +1306,14 @@ func _draw() -> void:
 			draw_circle(p, 23.0, Color(tint.r, tint.g, tint.b, 0.18))
 			draw_arc(p, 17.0, 0.0, TAU, 24, tint, 4.0)
 			draw_line(p + Vector2(-8, 0), p + Vector2(8, 0), tint, 3.0)
+		elif obj["kind"] == "prism_gate":
+			var live: bool = not prism_gate.missed
+			var color := GATE_TINT if live else Color("71829d")
+			draw_circle(p, 24.0, Color("0d253b"))
+			draw_arc(p, 24.0, -PI * 0.78, PI * 0.78, 24, color, 3.0, true)
+			draw_arc(p, 30.0, PI * 0.22, PI * 1.78, 24, Color(color, 0.4), 2.0, true)
+			draw_string(ThemeDB.fallback_font, p + Vector2(-20.0, 7.0), str(obj["gate_token"]),
+				HORIZONTAL_ALIGNMENT_CENTER, 40, 20, color)
 		elif obj["kind"] == "trail":
 			var ring := GOLD if not trail_missed else Color("a68b6d")
 			draw_circle(p, 27.0, Color("21152d"), true, -1.0, true)
@@ -1345,6 +1384,24 @@ func _draw() -> void:
 		_draw_warden_armor()
 	if running and adventure_index == CRYSTAL_STREET_INDEX:
 		_draw_bonus_trail_status()
+	if running and adventure_index < 0 and elapsed < prism_gate.notice_until:
+		_draw_prism_gate_status()
+
+func _draw_prism_gate_status() -> void:
+	var tint := GATE_TINT
+	var label := "PRISM GATE   %d / %d   •   +%d" % [prism_gate.collected, PrismGates.TOKENS, PrismGates.BONUS]
+	if prism_gate.collected == 0:
+		label = "OPTIONAL PRISM GATE  •  CHASE 4 RINGS"
+	if prism_gate.missed:
+		tint = Color("abb7d0")
+		label = "OPTIONAL GATE MISSED  •  KEEP RUNNING"
+	elif prism_gate.collected == PrismGates.TOKENS:
+		label = "PRISM GATE COMPLETE   +%d" % PrismGates.BONUS
+	var band := Rect2(50, 752, 380, 41)
+	draw_rect(band, Color("102037"))
+	draw_line(Vector2(50, 752), Vector2(430, 752), Color(tint, 0.65), 1.0, true)
+	draw_string(ThemeDB.fallback_font, Vector2(50, 780), label,
+		HORIZONTAL_ALIGNMENT_CENTER, 380, 17, tint)
 
 func _draw_bonus_trail_status() -> void:
 	var caption := "OPTIONAL BONUS TRAIL   %d / %d" % [trail_collected, TRAIL_TOKEN_COUNT]
@@ -1579,6 +1636,7 @@ func _grant_rewarded_continue() -> void:
 	last_safe_lane = lane
 	objects.clear()
 	queued_rows.clear()
+	prism_gate.abandon(elapsed)
 	spawn_clock = 1.2
 	invulnerable = 2.0
 	hint.text = "SECOND CHANCE!"

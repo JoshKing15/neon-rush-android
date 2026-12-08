@@ -45,3 +45,22 @@ ads or more worlds. Keep the first varied beat reachable without a purchase.
   Five people are a directional check, not proof of retention.
 - Automation can verify that a boost-free route and three-star targets remain
   reachable. Only this human comparison tells us whether the pacing is fun.
+
+## Prism Gates test build
+
+In offline Preview 11, play Endless. Around the 18-second mark, the first
+Prism Gate sequence appears. Line up with four numbered blue rings in order
+for **+800 score**, or stay in the middle of this marked sequence to skip.
+The next Gate starts roughly 26 seconds later and mirrors the route. A gate
+does not grant gems, mission progress or a revive. The next event waits
+until queued obstacles finish spawning, so the wall-clock interval can vary
+with frame rate and with pauses.
+
+Try two runs without a revive: chase the rings on one and ignore them on
+another. Ask first whether the player knew the gate was optional; then
+compare which approach made them want another run. A clear path and a
+correct score total are necessary, but do not prove the mode is enjoyable.
+
+Automated engine check: `python3 tools/run_autoplay.py --suite gates`.
+It exercises both directions and the optional middle route, records a
+completed Gate on the results screen, and checks Retry and continue behavior.
