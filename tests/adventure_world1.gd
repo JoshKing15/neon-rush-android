@@ -52,6 +52,39 @@ func _best_route(chart: Array[Dictionary], trail_mode: int = 0) -> Array[int]:
 			result.assign(paths[key]["route"])
 	return result
 
+func _minimum_clean_moves(chart: Array[Dictionary]) -> int:
+	# Minimize lane changes over every boost-free route, not just the highest score.
+	var costs := {1: 0}
+	for row in chart:
+		var next := {}
+		var cells: String = row["cells"]
+		for lane in range(3):
+			if BLOCKING.contains(cells.substr(lane, 1)):
+				continue
+			for old in costs:
+				if absi(lane - old) <= 1:
+					var moves := int(costs[old]) + int(lane != old)
+					next[lane] = mini(int(next.get(lane, 9999)), moves)
+		costs = next
+	if costs.is_empty():
+		return -1
+	var best := 9999
+	for moves in costs.values():
+		best = mini(best, int(moves))
+	return best
+
+func _check_late_balance() -> void:
+	var minimum_rows := [56, 58, 63, 70, 71]
+	var minimum_moves := [29, 36, 34, 44, 42]
+	var old_rows := [32, 34, 36, 37, 39]
+	for index in range(4, 9):
+		var chart := LEVELS.chart(index)
+		var added_seconds: float = (chart.size() - int(old_rows[index - 4])) * LEVELS.gap_seconds(index)
+		_check("Level %02d adds a third section and at least 12 seconds of chart" % (index + 1),
+			LEVELS.LEVELS[index]["sections"].size() == 3 and chart.size() >= minimum_rows[index - 4] and added_seconds >= 12.0)
+		_check("Level %02d requires deliberate lane changes on every clean route" % (index + 1),
+			_minimum_clean_moves(chart) >= minimum_moves[index - 4])
+
 func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	game.start_game(index)
 	game.set_process(false)
@@ -259,6 +292,7 @@ func _run() -> void:
 	game._clear_adventure()
 	_check("A shielded clear records a score, not the clean badge", game.adventure.scores[0] == 12 and not game.adventure.clean_clears[0])
 	_check_crash_coaching()
+	_check_late_balance()
 	# First visit at capped 20Hz, then replay at 60Hz. Both must reach all stars.
 	for i in range(LEVELS.LEVELS.size()):
 		var chart := LEVELS.chart(i)

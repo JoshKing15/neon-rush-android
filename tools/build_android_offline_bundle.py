@@ -45,7 +45,9 @@ def stage_project(source, stage, template, package, version_name):
             raise ValueError("Template already defines a different Gradle checksum.")
         wrapper += "\ndistributionSha256Sum=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78\n"
         original = (source / "export_presets.cfg").read_text()
-        preset = original
+        preset, version_count = re.subn(r'^version/name="[^"\n]+"$', f'version/name="{version_name}"', original, flags=re.MULTILINE)
+        if version_count != 1:
+            raise ValueError("The source must define exactly one preview version name.")
         for old, new in (
             ('name="Android Preview"', f'name="{PRESET}"'),
             ('custom_features="neon_playtest"', 'custom_features=""'),
@@ -54,7 +56,6 @@ def stage_project(source, stage, template, package, version_name):
             ('package/unique_name="com.joshking15.neonrush.preview"', f'package/unique_name="{package}"'),
             ('package/name="Neon Rush Preview"', 'package/name="Neon Rush"'),
             ('package/signed=true', 'package/signed=false'),
-            ('version/name="0.5.0-preview.9"', f'version/name="{version_name}"'),
             ('exclude_filter="tests/*', 'exclude_filter="android/build/*,tests/*'),
         ):
             preset = replace_once(preset, old, new)
