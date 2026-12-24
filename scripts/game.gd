@@ -375,7 +375,11 @@ func _open_adventure() -> void:
 	adventure_index = -1
 	objects.clear()
 	audio_settings.play_level(1)
-	_show_menu("NEON DISTRICT", "Pick a level. Clear it to unlock the next.\nCollect crystals to earn up to 3 stars.", "MAIN MENU")
+	var district := adventure.district_summary()
+	var description := "%s\n%s" % [district["stats"], district["objective"]]
+	if adventure.stars[0] == 0:
+		description = "Start with First Light to unlock level 2.\nCollect crystals to earn up to 3 stars."
+	_show_menu("NEON DISTRICT", description, "MAIN MENU")
 	menu_mode = "adventure_map"
 	shop_button.hide()
 	audio_button.hide()
@@ -389,6 +393,11 @@ func _open_adventure() -> void:
 		var slot := adventure_slots[i]
 		var name: String = AdventureLevels.LEVELS[i]["name"]
 		slot.disabled = not adventure.is_unlocked(i)
+		# Keep both a text cue and colour so the route is legible without colour.
+		var recommended: bool = i == district["target"]
+		slot.add_theme_color_override("font_color", CYAN if recommended else Color("e8fbff"))
+		if recommended:
+			name = "› " + name
 		var progress_text := "%d / 3 stars" % adventure.stars[i]
 		if adventure.clean_clears[i]:
 			progress_text += "  •  CLEAN"
@@ -1041,7 +1050,20 @@ func _pause() -> void:
 		return
 	swipe.reset()
 	paused = true
-	_show_menu("PAUSED", "TAKE YOUR TIME", "RESUME")
+	var reminder := _play_controls_hint()
+	if adventure_index >= 0:
+		var goals: Array = AdventureLevels.LEVELS[adventure_index]["stars"]
+		var goal := "Finish for 3 stars"
+		for threshold in goals:
+			if adventure_pickups < int(threshold):
+				var remaining := int(threshold) - adventure_pickups
+				goal = "%d more %s for the next star" % [remaining, "crystal" if remaining == 1 else "crystals"]
+				break
+		reminder = "%s  •  %d%%\n%s" % [AdventureLevels.LEVELS[adventure_index]["name"],
+			int(100.0 * adventure_rows_cleared / adventure_chart.size()), goal]
+		if practice_active:
+			reminder = "PRACTICE  •  NO PROGRESS SAVED"
+	_show_menu("PAUSED", reminder, "RESUME")
 
 func _resume() -> void:
 	swipe.reset()

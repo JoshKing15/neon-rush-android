@@ -177,6 +177,25 @@ func _run() -> void:
 	await process_frame
 	restored.set_process(false)
 	_check("Swipe choice persists across reload and hints agree", restored.swipe_enabled and restored.audio_settings.touch_choice.button_pressed and "SWIPE" in restored.subtitle_label.text)
+	restored._open_adventure()
+	_check("Reloaded map shows earned stars and recommends level two",
+		"3/30 stars" in restored.subtitle_label.text and "02  Crystal Street" in restored.subtitle_label.text)
+	restored.start_game(0)
+	restored.adventure_pickups = 8
+	restored._pause()
+	_check("Pause counts down to the next crystal goal", "1 more crystal for the next star" in restored.subtitle_label.text)
+	restored._resume()
+	restored.adventure_pickups = 16
+	restored._pause()
+	_check("Pause keeps three-star runs focused on finishing", "Finish for 3 stars" in restored.subtitle_label.text)
+	var records = preload("res://scripts/adventure_progress.gd").new()
+	records.stars.fill(3)
+	records.stars[4] = 2
+	_check("Finished district recommends missing stars first", records.district_summary()["target"] == 4)
+	records.stars[4] = 3
+	_check("All stars switches the goal to clean clears", "CLEAN RUN" in records.district_summary()["objective"])
+	records.clean_clears.fill(true)
+	_check("Full completion ends the replay suggestions", records.district_summary()["objective"] == "DISTRICT MASTER")
 	var f := FileAccess.open(report, FileAccess.WRITE)
 	if f == null:
 		printerr("Could not write controls report")

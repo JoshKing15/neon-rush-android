@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: ["fix/v0.4.2-gameplay-stability"]
+    branches: ["fix/v0.4.2-gameplay-stability", "dev/world1-release-qa"]
 
 permissions:
   contents: read
@@ -46,6 +46,10 @@ jobs:
             --godot /tmp/Godot_v4.4.1-stable_linux.x86_64 \
             --runs 100 --seconds 60 --timeout 900 \
             --output reports
+
+      - name: Verify World 1 and deterministic Endless replay
+        if: always()
+        run: python3 tools/verify_world1.py --godot /tmp/Godot_v4.4.1-stable_linux.x86_64
 
       - name: Run extended v0.4.2 gameplay QA
         if: inputs.extended_qa

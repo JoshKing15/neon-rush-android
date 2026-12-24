@@ -132,6 +132,34 @@ func _exercise(index: int, route: Array[int], dt: float) -> bool:
 	clears.append({"level": index + 1, "delta": dt, "cleared": result, "stars": game.adventure.stars[index], "crystals": game.adventure_pickups, "seconds": game.elapsed, "wallet_gain": game.wallet - start_wallet})
 	return result
 
+func _delayed_touch_clear(index: int, route: Array[int]) -> bool:
+	# Rows count as cleared 92 px beyond the player. Allow a further 120 ms
+	# before tapping, even as the frame cadence changes around the input.
+	const FRAMES := [1.0 / 60.0, 1.0 / 30.0, 1.0 / 60.0, 0.05, 1.0 / 60.0]
+	game.start_game(index)
+	var tapped_row := -1
+	var row_age := 0.0
+	var touch := InputEventScreenTouch.new()
+	for frame in range(3000):
+		if not game.running:
+			break
+		var row: int = game.adventure_rows_cleared
+		if row < route.size() and row != tapped_row and row_age >= 0.12 and route[row] != game.lane:
+			tapped_row = row
+			touch.position = Vector2(40.0 if route[row] < game.lane else 420.0, 400.0)
+			touch.pressed = true
+			game._unhandled_input(touch)
+			touch.pressed = false
+			game._unhandled_input(touch)
+			if game.lane != route[row]:
+				return false
+		var dt: float = FRAMES[frame % FRAMES.size()]
+		game._process(dt)
+		row_age = row_age + dt if game.adventure_rows_cleared == row else 0.0
+	# Saved stars may already be maxed out from the fixed-rate runs.
+	return game.menu_mode == "adventure_clear" and game.adventure_rows_cleared == route.size() \
+		and game.adventure_hits == 0 and LEVELS.rating(index, game.adventure_pickups) == 3
+
 func _check_practice() -> void:
 	var enabled := OS.get_cmdline_user_args().has("--playtest")
 	_check("Preview practice visibility matches debug opt-in",
@@ -308,6 +336,8 @@ func _run() -> void:
 			game.play_button.pressed.emit()
 			_check("Next level starts from its briefing", game.adventure_index == 1 and game.running)
 		_check("Level %02d three-star replay at 60Hz" % (i + 1), _exercise(i, route, 1.0 / 60.0))
+		_check("Level %02d clean three-star replay with delayed taps at mixed 20–60Hz" % (i + 1),
+			_delayed_touch_clear(i, route))
 	_check("Replaying or lowering a rating does not re-award stars", game.adventure.record_clear(0, 1) == 0 and game.adventure.stars[0] == 3)
 	var prior_level_best: int = game.adventure.scores[0]
 	var weaker: Dictionary = game.adventure.record_result(0, 1, false)

@@ -56,3 +56,34 @@ func record_result(index: int, score: int, clean: bool) -> Dictionary:
 	scores[index] = clampi(maxi(scores[index], score), 0, 9999999)
 	clean_clears[index] = clean_clears[index] or clean
 	return {"record": bested, "clean": first_clean}
+
+# Derive objectives from existing records so old profiles earn them immediately.
+func district_summary() -> Dictionary:
+	var cleared := 0
+	var total := 0
+	var clean := 0
+	var missing_star := -1
+	var missing_clean := -1
+	for i in range(stars.size()):
+		total += stars[i]
+		if stars[i] > 0:
+			cleared += 1
+		if clean_clears[i]:
+			clean += 1
+		elif missing_clean < 0:
+			missing_clean = i
+		if stars[i] < 3 and missing_star < 0:
+			missing_star = i
+	var target := cleared
+	var action := "NEXT"
+	if cleared == stars.size():
+		target = missing_star
+		action = "3 STARS"
+		if target < 0:
+			target = missing_clean
+			action = "CLEAN RUN"
+	var objective := "DISTRICT MASTER"
+	if target >= 0:
+		objective = "%s  /  %02d  %s" % [action, target + 1, Levels.LEVELS[target]["name"]]
+	return {"target": target, "objective": objective, "stats": "%d/%d levels   •   %d/%d stars   •   %d clean" %
+		[cleared, stars.size(), total, 3 * stars.size(), clean]}
