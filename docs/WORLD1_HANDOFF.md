@@ -35,3 +35,19 @@ The first command compares two five-run reports byte for byte, then checks touch
 After World 1 passes, take Cyber Highway and Digital Jungle one at a time. Repeat fairness and save checks per world. Follow the roadmap for progression, retention, Android optimisation, consent and test ads, beta and launch review. Keep live ads off.
 
 Product/launch additions are recorded in [PRODUCT_RELEASE_ADDENDUM.md](PRODUCT_RELEASE_ADDENDUM.md). Keep real handset and five-new-player testing open; no future world expansion until the World 1 gate passes.
+
+## Map layout regression (24 December)
+
+The v12 source (`ab05213`) overflowed the logical 480×854 viewport in preview
+mode: the panel bottom was 951 and the Practice Prism Warden button started
+at y=869, outside the visible screen. This was reproduced using the actual
+Godot 4.4.1 scene with a disposable profile. Compact two-line stage buttons
+retain at least 48 logical pixels of height and the map starts higher; normal
+menus restore their original position. No stage charts or save data changed.
+
+The new `tests/screenshots_world1_map.gd` checks five map states (first level,
+next level, missing stars, clean clear and District Master) with and without
+preview practice. CI captures all five and the staged pause goal on a 360×800 requested window, plus the
+existing Adventure and boss checkpoints. Review the rendered images and actual
+Android controls before declaring the gate passed. The v12 APK remains the
+prior build; testing the fix on a handset needs a later verified QA APK.

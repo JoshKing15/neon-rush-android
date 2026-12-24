@@ -323,6 +323,15 @@ func _build_ui() -> void:
 	for i in range(AdventureLevels.LEVELS.size()):
 		var slot := _secondary_button("")
 		slot.custom_minimum_size.y = 48
+		# Two-line map rows need compact padding, unlike the single-line shop buttons.
+		# Keep full-size touch targets while fitting all ten stages and navigation.
+		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var compact := slot.get_theme_stylebox(state).duplicate() as StyleBox
+			compact.set_content_margin(SIDE_TOP, 6)
+			compact.set_content_margin(SIDE_BOTTOM, 6)
+			compact.set_content_margin(SIDE_LEFT, 8)
+			compact.set_content_margin(SIDE_RIGHT, 8)
+			slot.add_theme_stylebox_override(state, compact)
 		slot.add_theme_font_size_override("font_size", 16)
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot.pressed.connect(_show_adventure_briefing.bind(i))
@@ -381,6 +390,8 @@ func _open_adventure() -> void:
 		description = "Start with First Light to unlock level 2.\nCollect crystals to earn up to 3 stars."
 	_show_menu("NEON DISTRICT", description, "MAIN MENU")
 	menu_mode = "adventure_map"
+	overlay.position = Vector2(30, 60)
+	overlay.reset_size.call_deferred()
 	shop_button.hide()
 	audio_button.hide()
 	mission_label.hide()
@@ -468,6 +479,8 @@ func _open_audio_settings() -> void:
 
 func _show_menu(heading: String, message: String, action: String) -> void:
 	menu_mode = "pause" if paused else "main"
+	overlay.position = Vector2(30, 190)
+	overlay.reset_size.call_deferred()
 	adventure_grid.hide()
 	hud.show()
 	hint.hide()

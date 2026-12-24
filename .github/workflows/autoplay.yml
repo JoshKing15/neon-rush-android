@@ -90,6 +90,40 @@ jobs:
             --script res://tests/screenshots.gd -- \
             --output="$PWD/reports/screenshots"
 
+      - name: Capture World 1 map and Adventure on narrow window
+        if: always()
+        env:
+          NEON_RUSH_QA_SILENT: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot=/tmp/Godot_v4.4.1-stable_linux.x86_64
+          mkdir -p reports/world1-layout/map reports/world1-layout/adventure
+          for mode in normal preview; do
+            data=$(mktemp -d)
+            args=()
+            if [[ "$mode" == preview ]]; then args+=(--playtest); fi
+            XDG_DATA_HOME="$data/data" XDG_CONFIG_HOME="$data/config" XDG_CACHE_HOME="$data/cache" \
+              timeout 45s xvfb-run -a -s "-screen 0 1024x900x24" \
+              "$godot" --audio-driver Dummy --path . --resolution 360x800 --quit-after 1200 \
+              --script res://tests/screenshots_world1_map.gd -- \
+              --output="$PWD/reports/world1-layout/map/$mode" "${args[@]}" \
+              2>&1 | tee "reports/world1-layout/map/$mode.log"
+            test "$(find "reports/world1-layout/map/$mode" -maxdepth 1 -name '*.png' | wc -l)" -eq 6
+            grep -Eq 'MAP LAYOUT: ([0-9]+)/\1 checks passed' "reports/world1-layout/map/$mode.log"
+            rm -rf "$data"
+          done
+          data=$(mktemp -d)
+          XDG_DATA_HOME="$data/data" XDG_CONFIG_HOME="$data/config" XDG_CACHE_HOME="$data/cache" \
+            timeout 60s xvfb-run -a -s "-screen 0 1024x900x24" \
+            "$godot" --audio-driver Dummy --path . --resolution 360x800 --quit-after 2400 \
+            --script res://tests/screenshots_adventure.gd -- \
+            --output="$PWD/reports/world1-layout/adventure" --playtest \
+            2>&1 | tee reports/world1-layout/adventure.log
+          test "$(find reports/world1-layout/adventure -maxdepth 1 -name '*.png' | wc -l)" -eq 18
+          rm -rf "$data"
+          printf '{"git_commit_sha":"%s","godot_version":"4.4.1","requested_window":"360x800","capture_type":"staged Adventure visuals and logical layout assertions"}\n' "$GITHUB_SHA" > reports/world1-layout/manifest.json
+
       - name: Upload logs and reports (even on failure)
         if: always()
         uses: actions/upload-artifact@v4
