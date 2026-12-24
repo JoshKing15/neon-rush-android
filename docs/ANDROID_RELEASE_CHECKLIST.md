@@ -35,6 +35,31 @@ must be new. The script validates the bundle, SDK target, unsigned status,
 native packaging flag and offline manifest. This does not replace ELF
 segment and generated split APK checks or device QA.
 
+## Isolated World 1 QA upgrade safety
+
+The separately approved v12 World 1 test APK was built from `ab05213`, uses
+`com.joshking15.neonrush.world1qa`, and has an independent debug signing
+identity and save data. Later branch fixes are not automatically in that APK.
+Before handing out a replacement, validate the actual previous APK and the
+candidate with Android SDK tools:
+
+- `aapt dump badging`: the package must match and the candidate version code
+  must increase for an in-place upgrade.
+- `apksigner verify --verbose --print-certs`: compare the signer certificate
+  SHA-256 fingerprints of both verified APKs. Do not assume a newly generated
+  debug key can update an installed test app.
+- `aapt dump permissions`, `zipalign -c -P 16 4`, ZIP integrity and ARM64 ELF
+  load alignment: check all again for the candidate. Record its exact source
+  commit, hash, toolchain and package version.
+- On a test phone, earn a star in ordinary Adventure, upgrade without
+  uninstalling, relaunch and verify it remains. Boss practice intentionally
+  records no progress.
+
+Keep the approved debug signing identity secure and separate from production.
+If that identity is unavailable, pause distribution of updates to this package.
+A new test package/key requires Joshua's approval; retain the old app and its
+saves. Never suggest uninstalling as a way to get around signature mismatch.
+
 ## Short device test: offline game
 
 On an Android 16 handset, run an authorized installable test of the intended
@@ -68,6 +93,21 @@ Before any Play submission, confirm package identity, authorized signing,
 account and test-track requirements, final listing, privacy and Data safety
 disclosures for the exact intended build, and real-device results. Nothing
 in this checklist authorizes publishing or adding production ads.
+
+## Play Console timing is a separate gate
+
+The five first-time World 1 playtesters are a usability gate, not a Play
+Console closed test. As checked on 24 December 2026, Google requires personal
+accounts created after 13 November 2023 to have at least 12 continuously opted-in
+closed-test participants for 14 days before requesting production access.
+Google says that access review typically concludes within a week, but may take
+longer. This is distinct from release review, and a sideloaded QA APK does not
+start the closed-test period. Confirm Joshua's account type and creation date
+before scheduling public launch, and recheck the policy at beta readiness.
+The engineering release-ready estimate is not a guaranteed store launch date.
+No account creation, recruitment, upload or publication without approval.
+
+[Official testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465).
 
 References: [Play target SDK](https://support.google.com/googleplay/android-developer/answer/11926878),
 [AGP requirements](https://developer.android.com/build/releases/about-agp),
