@@ -51,3 +51,11 @@ preview practice. CI captures all five and the staged pause goal on a 360×800 r
 existing Adventure and boss checkpoints. Review the rendered images and actual
 Android controls before declaring the gate passed. The v12 APK remains the
 prior build; testing the fix on a handset needs a later verified QA APK.
+
+Render inspection of bcb76de (run 51549739925) confirmed the practice button
+was visible in all map states and all automated suites passed, including 100/100
+full-duration Endless runs. The immediate title-to-map capture still showed
+its right panel edge beyond the viewport for a frame: the title font was
+shrunk by the presentation process after the map heading changed. Set the
+heading size synchronously before changing text, and assert menu bounds on the
+Adventure capture's first rendered frame. Review the next exact CI result.

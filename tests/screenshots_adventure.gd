@@ -11,6 +11,10 @@ func _initialize() -> void:
 func _capture(label: String) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
+	if game.overlay.visible and not root.get_visible_rect().encloses(game.overlay.get_global_rect()):
+		printerr("Visible menu outside viewport at " + label + ": " + str(game.overlay.get_global_rect()))
+		quit(1)
+		return
 	var texture := root.get_texture()
 	var image := texture.get_image()
 	if image != null and not image.is_empty() and image.save_png(folder.path_join(label + ".png")) == OK:

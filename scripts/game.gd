@@ -490,6 +490,9 @@ func _show_menu(heading: String, message: String, action: String) -> void:
 	adventure_button.text = "ADVENTURE  /  NEON DISTRICT"
 	play_button.disabled = false
 	mission_label.show()
+	# Size the heading before changing its text. Otherwise the title screen
+	# font can transiently inflate the next panel before MenuVisuals catches up.
+	title_label.add_theme_font_size_override("font_size", 56 if heading == "NEON RUSH" else 40)
 	title_label.text = heading
 	subtitle_label.text = message
 	mission_label.text = "" if practice_active else _mission_summary()

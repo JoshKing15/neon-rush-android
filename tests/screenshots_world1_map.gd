@@ -18,10 +18,12 @@ func _check(ok: bool, label: String) -> void:
 
 func _state(label: String, target: int) -> void:
 	game._open_adventure()
-	await process_frame
-	await process_frame
+	_check(game.title_label.get_theme_font_size("font_size") == 40, label + " heading resizes synchronously")
 	await process_frame
 	var bounds := root.get_visible_rect()
+	_check(bounds.encloses(game.overlay.get_global_rect()), label + " panel fits first frame")
+	await process_frame
+	await process_frame
 	_check(bounds.encloses(game.overlay.get_global_rect()), label + " panel fits logical viewport")
 	var visible: Array[Control] = []
 	for slot in game.adventure_slots:
