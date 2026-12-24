@@ -51,6 +51,10 @@ jobs:
         if: always()
         run: python3 tools/verify_world1.py --godot /tmp/Godot_v4.4.1-stable_linux.x86_64
 
+      - name: Verify legacy save migration across process relaunch
+        if: always()
+        run: python3 tools/verify_profile_relaunch.py --godot /tmp/Godot_v4.4.1-stable_linux.x86_64
+
       - name: Run extended v0.4.2 gameplay QA
         if: inputs.extended_qa
         shell: bash

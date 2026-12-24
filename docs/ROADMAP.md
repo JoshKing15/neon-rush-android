@@ -2,6 +2,8 @@
 
 **Decision approved:** 18 November 2026. World Adventure is the official **v0.5** milestone. Android export and AdMob are deferred to later milestones. Preserve Endless Mode and all existing player saves.
 
+See the [24 December 2026 product and launch addendum](PRODUCT_RELEASE_ADDENDUM.md) for the compatible Claude recommendations, validation gates and Android-first release plan.
+
 ## Current verified baseline
 - [x] v0.2 gameplay previously play-tested in Godot 4.7.2
 - [x] v0.3 neon visuals, feedback and generated sounds committed
