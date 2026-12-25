@@ -43,6 +43,47 @@ func _action(action: StringName) -> void:
 	evt.pressed = true
 	root.push_input(evt, true)
 
+func _run_snapshot() -> Array:
+	return [game.elapsed, game.score, game.lane, game.player_x, game.wallet,
+		game.adventure_rows_cleared, game.adventure_pickups, game.mission_seconds,
+		game.magnet_time, game.objects.duplicate(true)]
+
+func _check_interruption(loss: int, gain: int, label: String, level: int) -> void:
+	game.start_game(level)
+	game.set_process(false)
+	game.magnet_time = 2.0
+	for frame in range(20):
+		game._process(0.05)
+	_touch(7, Vector2(150, 400))
+	_check(label + " begins with a live swipe at the center",
+		game.swipe_enabled and game.swipe.finger == 7 and game.lane == 1)
+	var before := _run_snapshot()
+	game.notification(loss)
+	_check(label + " opens Pause and cancels the active finger",
+		game.running and game.paused and game.menu_mode == "pause" and
+		game.overlay.visible and game.swipe.finger == -1)
+	for frame in range(10):
+		game._process(0.05)
+	_check(label + " freezes score, run time, hazards and boost", _run_snapshot() == before)
+	# Mobile may deliver overlapping loss/suspend signals; these must be idempotent.
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	game.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(label + " stays paused after overlapping loss events", game.paused and _run_snapshot() == before)
+	game.notification(gain)
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_check(label + " does not auto-resume on return", game.paused and game.overlay.visible)
+	game.play_button.pressed.emit()
+	_check(label + " resumes only with the Resume button", game.running and not game.paused)
+	var resumed_lane: int = game.lane
+	_drag(7, Vector2(300, 400))
+	_touch(7, Vector2(300, 400), false)
+	_check(label + " ignores a stale pre-interruption drag", game.lane == resumed_lane)
+	_touch(8, Vector2(150, 400))
+	_drag(8, Vector2(250, 400))
+	_touch(8, Vector2(250, 400), false)
+	_check(label + " accepts a fresh gesture", game.lane == mini(2, resumed_lane + 1))
+	game._return_home()
+
 func _run() -> void:
 	var report := ""
 	for arg in OS.get_cmdline_user_args():
@@ -196,6 +237,17 @@ func _run() -> void:
 	_check("All stars switches the goal to clean clears", "CLEAN RUN" in records.district_summary()["objective"])
 	records.clean_clears.fill(true)
 	_check("Full completion ends the replay suggestions", records.district_summary()["objective"] == "DISTRICT MASTER")
+	# The reload check has a second scene; retire it before injecting input.
+	restored.free()
+	await process_frame
+	# Exercise the engine notification path, not merely the Escape shortcut.
+	# These synthesized messages do not substitute for actual Android OS delivery.
+	_check_interruption(Node.NOTIFICATION_APPLICATION_PAUSED, Node.NOTIFICATION_APPLICATION_RESUMED,
+		"Endless app suspend", -1)
+	_check_interruption(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_IN,
+		"Adventure window focus loss", 0)
+	_check_interruption(Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_FOCUS_IN,
+		"Adventure application focus loss", 0)
 	var f := FileAccess.open(report, FileAccess.WRITE)
 	if f == null:
 		printerr("Could not write controls report")

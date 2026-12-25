@@ -59,3 +59,18 @@ its right panel edge beyond the viewport for a frame: the title font was
 shrunk by the presentation process after the map heading changed. Set the
 heading size synchronously before changing text, and assert menu bounds on the
 Adventure capture's first rendered frame. Review the next exact CI result.
+
+## Interruption regression (25 December)
+
+A synthesized Godot 4.4.1 application-focus-out notification previously left
+Adventure running while the app lacked focus. The existing window-focus-out
+and application-suspend paths did pause it. Handle all three loss signals,
+keep Pause on return, and discard the pre-interruption gesture. The control
+suite now drives the scene through each notification path and checks frozen
+simulation, duplicate loss events, explicit Resume, and new gesture handling.
+Local controls: the original handler failed three focus-loss assertions;
+the fixed handler passed all 62 checks, including 24 new interruption checks,
+with zero console errors or warnings.
+These checks exercise the game handler, not the actual Android lifecycle;
+continue the Home/lock/notification-panel and return test on a real handset.
+See [Godot 4.4 Node notifications](https://docs.godotengine.org/en/4.4/classes/class_node.html).
